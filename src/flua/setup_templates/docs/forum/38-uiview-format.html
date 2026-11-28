@@ -65,25 +65,53 @@ tags show literally). The v1 label is still the rich-text route.</li>
 <h3>classes</h3>
 
 <p>An element's <code>classes</code> array reaches the rendered
-component, and the app also switches behavior on specific names. The ones
-we have found and tested:</p>
+component, and the app switches behavior on specific names. Two rules
+save most of the confusion: a class only changes something when the
+element has the right shape (an icon, a value binding, min/max), and the
+<b>layout</b> classes below belong on the container <i>row</i>, not on
+the elements inside it. The ones we have found and tested — several
+verified against the app's own bundled views (<code>ui-views/</code>)
+and component CSS:</p>
 
 <ul>
 <li>labels: <code>title</code>, <code>labelXXL</code> — bigger, bold,
 primary color (verified).</li>
-<li>buttons: <code>textPositionBelow</code> (icon above text, verified),
-<code>toggle</code>; <code>circle</code>/<code>squircle</code> sit in the
-app's sizing code but did nothing on a plain button for us — probably
-icon-button territory.</li>
-<li>sliders: <code>thick</code>, <code>vertical</code>,
-<code>minMaxWords</code>, <code>invertFill</code>,
-<code>iconsMinusPlus</code>, <code>slatsAngle</code>, and
-<code>timer</code> — which renders the elapsed time above the slider
-(verified).</li>
+<li>buttons &amp; switches: <code>textPositionBelow</code> stacks the
+control's visual <i>above</i> its text — with no icon/image there is
+nothing to stack, so a plain text button looks unchanged (the app's own
+showcase uses it on a switch, "Power below"). <code>toggle</code> is a
+<b>switch</b> class — see the built-in <code>autoTurnOff</code>
+interface — on a plain button it does nothing.
+<code>circle</code>/<code>squircle</code> sit in the app's sizing code
+but did nothing on a plain button for us — probably icon-button
+territory.</li>
+<li>sliders: <code>thick</code> (the big thumb),
+<code>vertical</code> (column direction), <code>minMaxWords</code>
+("min"/"max" words at the ends — and it switches to the thin style),
+<code>invertFill</code> (fill direction), <code>iconsMinusPlus</code>
+(minus/plus icons at the ends — the app pairs it with
+<code>thick</code>), <code>slatsAngle</code> (the blinds-like fill
+angle), and <code>timer</code> (an elapsed-time readout above the
+slider). Most need a proper slider shape — <code>min</code>/<code>max</code>/<code>value</code> bound; the app's own multilevelSwitch slider is the template:</li>
+</ul>
+
+<pre>
+{ "name": "setValue", "type": "slider", "min": "0", "max": "100", "step": "1",
+  "value": "{{device.properties.value}}", "unit": "%",
+  "style": { "weight": "1" }, "classes": ["thick", "iconsMinusPlus"],
+  "eventBinding": { "onChanged": [{ "type": "deviceAction",
+    "params": { "actionName": "setValue", "args": ["$event.value"] } }] } }
+</pre>
+
+<ul>
 <li>images: <code>imageS</code>/<code>imageM</code>/<code>imageL</code> —
 fixed 32/40/48px squares.</li>
-<li>layouts: <code>glued</code>, <code>panel</code>,
-<code>dividers</code>.</li>
+<li>layout — container-level, on the <code>horizontal</code>/
+<code>vertical</code> row itself: <code>glued</code> (zeroes the gap
+between the row's children), <code>panel</code> (a boxed card: padding,
+rounded corners, border, background), <code>dividers</code> (children
+become list rows with separator lines), and <code>borderTop</code>/
+<code>borderBottom</code> (a hairline above/below the row).</li>
 </ul>
 
 <h3>The divider (a space with borderTop)</h3>
@@ -155,6 +183,7 @@ is one directive away:</p>
 --%%u:{label="lbl",text="Hello",textAlign="center"}
 --%%u:{{button="a",text="A",onReleased="go",color="#2e9e5b"},{button="b",text="B",onReleased="go"}}
 --%%u:{space="div1",classes={"borderTop"}}
+--%%u:{vertical="col",classes={"panel","dividers"},components={{{label="a",text="A"}},{{button="b",text="B",onReleased="go"}}}}
 --%%rsrc:childUI:{image="art",url="https://host/art.png",classes={"imageL"}}
 </pre>
 
