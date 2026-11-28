@@ -454,6 +454,10 @@ Parsing stops at the end-of-header marker:</p>
 <td>the <code>--strict-tests</code> CI mode as a directive (global): unhandled callback errors fail the run with exit 1, sticky</td>
 </tr>
 <tr>
+<td><code>--%%keep-alive:true</code></td>
+<td>keep the run alive past idle in every mode — the QA counts as pending work until it exits (the portable form of <code>_FLUA.keepAlive()</code>; on the real HC3 the directive is just a comment, so the same file ships unchanged)</td>
+</tr>
+<tr>
 <td><code>--%%db:house.json</code></td>
 <td>seed the simulated HC3 from a JSON file (devices, rooms, scenes, globalVariables, alarms, profiles)</td>
 </tr>
@@ -1675,15 +1679,26 @@ updates, actions) are emitted as real-shaped <code>DeviceCreatedEvent</code> /
 actually changes — and online, the poller long-polls the real HC3's
 refreshStates and mirrors its events into the same feed. Both arrive at
 subscribers through the message pump as a <code>refreshStateEvent</code> message.</p>
-<p>The poller never keeps flua alive by itself: online runs still exit when no
+<p>The poller never keeps flua alive by itself: runs still exit when no
 timers, messages, or connections are pending. A QA that must keep running
-past idle — waiting for HC3 events like it would on the controller — opts in
-with a directive:</p>
+past idle — waiting for HC3 events like it would on the controller, or
+serving as a simulated device — opts in with a directive:</p>
 <pre><code class="language-lua">--%%keep-alive:true
 </code></pre>
-<p>While a loaded keep-alive QA is running, flua holds the HC3's long poll and
-stays up until the QA exits (or Ctrl-C; a fixed <code>--run-for -5</code> also works);
-without the directive the poller still mirrors events for the running QAs,
+<p>The directive works in every mode (offline included): while a loaded
+keep-alive QA is running, flua stays up until the QA exits (or Ctrl-C; a
+fixed <code>--run-for -5</code> also works). Online it additionally holds the HC3's
+long poll. <code>_FLUA.keepAlive()</code> is the programmatic form with the same
+effect — but it is flua-only, so a QA that must also run on the real HC3
+should declare the directive instead (on the controller it is just a
+comment):</p>
+<pre><code class="language-lua">-- keep flua alive without touching the HC3's namespace
+--%%keep-alive:true
+function QuickApp:onInit()
+  -- (or, programmatic and guarded: if _FLUA then _FLUA.keepAlive() end)
+end
+</code></pre>
+<p>Without the directive the poller still mirrors events for the running QAs,
 but never holds the process open — a drained run exits promptly. Ctrl-C
 always terminates flua immediately, even mid-long-poll, and exits with
 status 130.</p>

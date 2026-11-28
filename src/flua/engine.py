@@ -520,17 +520,16 @@ class LuaEngine:
 
     def _keep_alive_active(self) -> bool:
         """True while any loaded, not-yet-exited QA asked to stay up:
-        ``_FLUA.keepAlive()`` at runtime (any mode — simulated devices, test
-        servers) or --%%keep-alive:true / proxy mode (online only: those feed
-        the HC3 poller's long poll, which offline does not exist)."""
+        ``_FLUA.keepAlive()`` at runtime (simulated devices, test servers)
+        or the ``--%%keep-alive:true`` directive / proxy mode — in every
+        mode. The directive is the portable form: on the real HC3 it is
+        just a comment, so a QA can opt in without flua-only calls."""
         for info in self._qas.values():
             if not info.get("loaded") or info.get("exited") is not None:
                 continue
             if info.get("keepAlive"):
                 return True
-            if self.hc3 is not None and bool(
-                info.get("config", {}).get("keep-alive") or info.get("proxy")
-            ):
+            if bool(info.get("config", {}).get("keep-alive") or info.get("proxy")):
                 return True
         return False
 
@@ -2312,10 +2311,11 @@ class LuaEngine:
 
     def has_pending_work(self) -> bool:
         """True while timers, message queues, in-flight worker tasks, or a
-        keep-alive exist (``_FLUA.keepAlive()`` at runtime, any mode;
-        --%%keep-alive / proxy QAs, online). Timers whose callback is tagged
-        ``_FLUA.background`` (housekeeping loops like EventRunner's midnight
-        scheduler) fire while the run lives but never keep it alive."""
+        keep-alive exist (``_FLUA.keepAlive()`` at runtime or the
+        --%%keep-alive:true directive / proxy mode — any mode). Timers whose
+        callback is tagged ``_FLUA.background`` (housekeeping loops like
+        EventRunner's midnight scheduler) fire while the run lives but never
+        keep it alive."""
         return (
             self._timers.active_count() - self._timers.background_count() > 0
             or self._keep_alive_active()

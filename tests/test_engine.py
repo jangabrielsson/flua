@@ -115,6 +115,21 @@ async def test_flua_keep_alive_counts_without_timers() -> None:
 
 
 @pytest.mark.asyncio
+async def test_keep_alive_directive_counts_in_every_mode() -> None:
+    # --%%keep-alive:true keeps the run alive past idle in EVERY mode — the
+    # directive is the portable form (a comment on the real HC3, so the same
+    # file ships unchanged; _FLUA.keepAlive() is flua-only)
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(None, "print('k')\n", {"keep-alive": True}, "keeper")
+        await asyncio.sleep(0.1)
+        assert engine.has_pending_work()  # offline: the directive counts too
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.asyncio
 async def test_flua_keep_alive_clears_on_qa_exit(capsys) -> None:
     # the QA's own exit clears its keep-alive flag, so the run can drain
     engine = LuaEngine()
