@@ -1,0 +1,122 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Note: flua as an agent tool (analysis + improvement candidates)</title>
+<style>
+  body { font-family: var(--vscode-font-family, -apple-system, "Segoe UI", system-ui, sans-serif);
+         max-width: 52rem; margin: 2rem auto; padding: 0 1rem;
+         background: var(--vscode-editor-background, #fff);
+         color: var(--vscode-editor-foreground, #1c2b3a);
+         line-height: 1.55; }
+  h1, h2, h3, h4 { color: var(--vscode-textLink-foreground, #003a70); font-weight: 600; }
+  h2 { border-bottom: 1px solid var(--vscode-panel-border, #dce6ee);
+       padding-bottom: .3rem; margin-top: 2rem; }
+  code { font-family: var(--vscode-editor-font-family, ui-monospace,
+               SFMono-Regular, Menlo, monospace);
+         background: var(--vscode-textCodeBlock-background, #f2f4f6);
+         padding: .15em .35em; border-radius: 4px; font-size: 90%; }
+  pre { background: var(--vscode-textCodeBlock-background, #f2f4f6);
+        padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; max-width: 100%; }
+  th, td { border: 1px solid var(--vscode-panel-border, #dce6ee);
+           padding: .35rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--vscode-textCodeBlock-background, #f2f4f6); }
+  a { color: var(--vscode-textLink-foreground, #0a6cff); text-decoration: none; }
+  blockquote { border-left: 3px solid var(--vscode-panel-border, #dce6ee);
+               margin: 1rem 0; padding: .1rem 1rem;
+               color: var(--vscode-descriptionForeground, #5b6b7a); }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>
+<h1 id="note-flua-as-an-agent-tool-analysis--improvement-candidates">Note: flua as an agent tool (analysis + improvement candidates)</h1>
+<p>Status: analysis delivered 2026-11-28; recommendations pending the author's
+pick. Nothing here is built yet — the note is the durable copy of the
+design discussion.</p>
+<h2 id="context">Context</h2>
+<p>From an agent's perspective, flua's core value is being a <strong>safe test
+environment</strong> for verifying QA code it is writing — the write → run → fail
+→ fix loop, without touching the real HC3. This note evaluates that loop,
+parallel flua instances, and easy setup of a test environment mirroring the
+user's real HC3, grounded in what the repo already offers.</p>
+<h2 id="what-already-exists-the-loop-is-stronger-than-most-tools-give-it">What already exists (the loop is stronger than most tools give it)</h2>
+<ul>
+<li><strong>MCP</strong> (<code>docs/mcp.md</code>): <code>qa_check</code> (structured findings, no run) and
+  <code>qa_run</code> (exitCode + JSON logs + verdict + summary + trace), plus
+  <strong>session tools</strong> — one persistent <code>LuaEngine</code> per session on its own
+  asyncio loop/thread, idle-reaped on a TTL. An agent boots a house once
+  and probes it across calls instead of re-running.</li>
+<li><strong>Determinism</strong>: the virtual clock (<code>--start</code> / <code>--speed</code> / <code>--instant</code> /
+  <code>--step</code> / <code>--max-hours</code>), <code>--replay</code> (recorded house sessions),
+  <code>--strict-tests</code>, <code>flua test</code> (PASS/FAIL/TIME, <code>--json</code>), <code>--log json</code>,
+  <code>--syslog</code>, <code>--trace</code> (api/ui/net/timer), <code>--result-json</code>, <code>--watch</code>.</li>
+<li><strong>House fidelity</strong>: <code>createDB</code> (<code>--full</code>: devices, rooms, sections,
+  globals, scenes, alarms, profiles — QuickApps excluded), the seed's
+  <code>"emulate"</code> key with base-type fallback (a physical model like
+  <code>com.fibaro.FGMS001</code> resolves to <code>motionSensor</code>), <code>downloadQA</code> +
+  <code>--%%deviceId</code> pins, <code>record</code>/<code>--replay</code>, <code>--tool house</code>/<code>hubList</code>.</li>
+<li><strong>In-QA mocking</strong>: <code>net.HTTPServer</code>/<code>TCPServer</code>/<code>UDPServer</code>/
+  <code>WebSocketServer</code> — the QA's own mock servers for testing its clients.</li>
+</ul>
+<h2 id="the-three-questions">The three questions</h2>
+<h3 id="parallel-flua-instances--mostly-yes-with-two-real-hazards">Parallel flua instances — mostly yes, with two real hazards</h3>
+<p>Every run is its own process with pid-scoped temp dirs, and MCP sessions
+are isolated engines on separate threads — N agents can already hold N
+independent worlds. The hazards:</p>
+<ul>
+<li><strong>Fixed ports</strong>: <code>--ui</code> defaults to 8090 and the busy-port fallback
+  <em>probes</em> (<code>port busy, trying N+1</code>) — two racing instances can collide on
+  the same fallback. The proxy callback port (8080) is the same shape.</li>
+<li><strong>Shared <code>--%%db:+</code> files</strong>: atomic writes prevent torn files, but two
+  runs persisting to the same file still lose each other's updates.</li>
+</ul>
+<h3 id="test-environment-setup-mirroring-the-real-hc3--manual-3-step-today">Test-environment setup mirroring the real HC3 — manual 3-step today</h3>
+<p>The pieces exist but must be wired by hand: <code>createDB --full</code> → <code>downloadQA</code>
+per QA → run with the seed + downloaded files (+ <code>"emulate"</code>). There is no
+one-shot.</p>
+<h3 id="write--run--fail--fix--one-big-gap">Write → run → fail → fix — one big gap</h3>
+<p>"Offline" names the <strong>HC3 surface</strong> only: <code>net.HTTPClient</code> and friends still
+make <strong>real outbound calls</strong> in offline mode. For an agent running code it
+just wrote, that is both a determinism problem and the main safety hole —
+untested QA code can reach the real internet. There is no way to fail
+closed or mock the whole outbound network at the runtime boundary.</p>
+<h2 id="recommendations-prioritized">Recommendations (prioritized)</h2>
+<ol>
+<li><strong><code>flua --tool snapshot [-o project/]</code></strong> — one command: <code>createDB --full</code>
+   + enumerate the hub's QAs + <code>downloadQA</code> each + write a runner/
+   directives + stamp the flua version and capture time. The "agents set up
+   a test env mirroring the user's HC3" tool; mostly wiring together things
+   that exist.</li>
+<li><strong>Outbound network control</strong> — a <code>--net off</code> (fail closed) / <code>mock</code>
+   mode at the runtime boundary, reusing the <code>net.*Server</code> machinery for
+   the mock form. Makes the loop hermetic and safe for untrusted code.</li>
+<li><strong><code>--ui 0</code></strong> — explicit free-OS-port binding (print the actual port),
+   removing the fallback race; same for the proxy callback port.</li>
+<li><strong>Guard concurrent <code>--%%db:+</code></strong> — an advisory lock or a loud warning when
+   two runs persist to the same file.</li>
+<li><strong>Standing policy</strong> — the <code>--%%keep-alive</code> direction generalized: every
+   flua-only feature needs a directive form (a comment on the real HC3), so
+   agent-written QA code remains HC3-safe. <code>_FLUA.*</code> calls stay the
+   flua-only programmatic form.</li>
+<li><strong>Record-on-failure (nice-to-have)</strong> — auto-capture the house state to a
+   replay file when a run exits nonzero, so agents can re-run the exact
+   failing world.</li>
+</ol>
+<p>Items 1–3 are each small to medium. 1 is the highest agent-value, 2 the
+highest safety-value.</p>
+<h2 id="open-design-points">Open design points</h2>
+<ul>
+<li>Snapshot projects: should they be git-ready (<code>.env</code> excluded, everything
+  else committed) or disposable? The version/capture-time stamp argues for
+  committing; the credentials must never be.</li>
+<li><code>--net mock</code>: per-route scripted responses (a table the QA seeds) versus
+  recording-first (capture real traffic once, replay it)? The former fits
+  <code>net.*Server</code>; the latter fits <code>flua record</code>'s philosophy.</li>
+<li>Session tools and the write→run loop: an explicit "restart QA after edit"
+  session verb would tighten agent iteration beyond <code>--watch</code> (CLI-only
+  today).</li>
+</ul>
+</body>
+</html>
