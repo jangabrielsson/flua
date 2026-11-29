@@ -4,6 +4,15 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.202] - 2026-11-29
+
+### Changed
+- test: tabs.lua declares --%%keep-alive now honored offline — override it in the drain test
+- post 38 — classes clarified (textPositionBelow/toggle shapes, slider one-liners, layout classes are container-level)
+- note — flua as an agent tool (analysis + prioritized improvement candidates)
+- make --%%keep-alive:true work in every mode — the portable form of _FLUA.keepAlive()
+- ui: panel view is a responsive auto-fit grid (panels keep their own heights)
+
 ## [0.1.201] - 2026-11-27
 
 ### Changed
