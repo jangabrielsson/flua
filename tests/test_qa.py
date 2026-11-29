@@ -717,7 +717,12 @@ async def test_example_tabs_updateview_reaches_nested_elements() -> None:
     engine = LuaEngine()
     await engine.start()
     try:
-        qa_id = engine.load_qa_file(str(REPO_ROOT / "examples" / "tabs.lua"))[0]
+        # tabs.lua declares --%%keep-alive:true (the --ui demo stays up);
+        # the override restores the drain this test checks — keep-alive is
+        # not what the test pins
+        qa_id = engine.load_qa_file(
+            str(REPO_ROOT / "examples" / "tabs.lua"), ["keep-alive:false"]
+        )[0]
         await wait_until(lambda: not engine.has_pending_work())
         device, status = engine.api.dispatch("GET", f"/devices/{qa_id}")
         assert status == 200
