@@ -48,6 +48,13 @@ class HubProvider implements vscode.TreeDataProvider<TreeNode> {
     void this.fetch();
   }
 
+  /** Whether the last fetch reached the hub — the guard for the
+   * always-online command (update): warn up front instead of failing deep
+   * inside a flua call. View/download stay cache-or-fetch and skip it. */
+  hubReachable(): boolean {
+    return this.doc?.hub?.reachable === true;
+  }
+
   async fetch(): Promise<void> {
     const flua = fluaExecutable();
     this.resolvedFlua = flua;
@@ -119,6 +126,15 @@ class HubProvider implements vscode.TreeDataProvider<TreeNode> {
       vscode.TreeItemCollapsibleState.None
     );
     item.contextValue = "fluaQa";
+    // context-menu commands receive the tree item's DECLARED arguments —
+    // without this every flua.hub.* handler gets `qa` undefined and fails
+    // silently. Single-click opens the same actions quick-pick the menu
+    // offers, so both paths pass the QaInfo.
+    item.command = {
+      command: "flua.hub.showActions",
+      title: "QA actions",
+      arguments: [qa],
+    };
     item.description = `${qa.id} · ${qa.type}`;
     // the staleness badge: the project was unpacked from an older hub
     // version than the one hubList now reports — a re-download is due
@@ -311,6 +327,12 @@ async function actionUpdate(
   provider: HubProvider,
   qa: QaInfo
 ): Promise<void> {
+  if (!provider.hubReachable()) {
+    void vscode.window.showWarningMessage(
+      "flua: the HC3 hub is not reachable — check the connection, then refresh the hub view"
+    );
+    return;
+  }
   const main = await mainLuaFor(context, provider, qa);
   if (!main) {
     return;
@@ -337,6 +359,8 @@ async function downloadForEdit(
   provider: HubProvider,
   qa: QaInfo
 ): Promise<void> {
+  // cache-or-fetch, like view: the unpack works offline when the cache is
+  // fresh; a stale cache warns with the connection error from ensure
   const target = downloadDir(qa);
   if (!target) {
     return;
@@ -355,6 +379,9 @@ async function viewFqa(
   provider: HubProvider,
   qa: QaInfo
 ): Promise<void> {
+  // cache-or-fetch: a fresh cache opens offline; a stale one warns with
+  // the connection error from QaCache.ensure — no reachability pre-check
+  // here, the cached view must not require the hub
   const fqa = await new QaCache(context).ensure(provider.hubSerial(), qa);
   if (!fqa) {
     return;
@@ -405,6 +432,14 @@ async function switchHub(
   provider.refresh();
 }
 
+function requireQa(qa: QaInfo | undefined): qa is QaInfo {
+  if (qa) {
+    return true;
+  }
+  void vscode.window.showErrorMessage("flua: no QA selected");
+  return false;
+}
+
 function registerCommands(
   context: vscode.ExtensionContext,
   provider: HubProvider
@@ -418,7 +453,10 @@ function registerCommands(
 
     vscode.commands.registerCommand("flua.hub.filter", () => void provider.setFilter()),
 
-    vscode.commands.registerCommand("flua.hub.showActions", async (qa: QaInfo) => {
+    vscode.commands.registerCommand("flua.hub.showActions", async (qa?: QaInfo) => {
+      if (!requireQa(qa)) {
+        return;
+      }
       const dir = knownDir(context, provider.hubSerial(), qa.id);
       const labels = [
         { label: "View (.fqa)", detail: "open in the flua package editor (cached)" },
@@ -450,27 +488,30 @@ function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand("flua.hub.download", (qa: QaInfo) =>
-      void downloadForEdit(context, provider, qa)
+    vscode.commands.registerCommand("flua.hub.download", (qa?: QaInfo) =>
+      requireQa(qa) ? void downloadForEdit(context, provider, qa) : undefined
     ),
 
-    vscode.commands.registerCommand("flua.hub.view", (qa: QaInfo) =>
-      void viewFqa(context, provider, qa)
+    vscode.commands.registerCommand("flua.hub.view", (qa?: QaInfo) =>
+      requireQa(qa) ? void viewFqa(context, provider, qa) : undefined
     ),
 
-    vscode.commands.registerCommand("flua.hub.update", (qa: QaInfo) =>
-      void actionUpdate(context, provider, qa)
+    vscode.commands.registerCommand("flua.hub.update", (qa?: QaInfo) =>
+      requireQa(qa) ? void actionUpdate(context, provider, qa) : undefined
     ),
 
-    vscode.commands.registerCommand("flua.hub.runUi", (qa: QaInfo) =>
-      void actionRunUi(context, provider, qa)
+    vscode.commands.registerCommand("flua.hub.runUi", (qa?: QaInfo) =>
+      requireQa(qa) ? void actionRunUi(context, provider, qa) : undefined
     ),
 
-    vscode.commands.registerCommand("flua.hub.pack", (qa: QaInfo) =>
-      void actionPack(context, provider, qa)
+    vscode.commands.registerCommand("flua.hub.pack", (qa?: QaInfo) =>
+      requireQa(qa) ? void actionPack(context, provider, qa) : undefined
     ),
 
-    vscode.commands.registerCommand("flua.hub.copyId", async (qa: QaInfo) => {
+    vscode.commands.registerCommand("flua.hub.copyId", async (qa?: QaInfo) => {
+      if (!requireQa(qa)) {
+        return;
+      }
       await vscode.env.clipboard.writeText(String(qa.id));
       void vscode.window.showInformationMessage(`flua: copied QA id ${qa.id}`);
     })
