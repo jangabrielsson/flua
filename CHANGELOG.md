@@ -4,6 +4,11 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.203] - 2026-11-29
+
+### Fixed
+- hub context-menu commands got no args (tree items declared none) — wire QaInfo, warn on unreachable hub
+
 ## [0.1.202] - 2026-11-29
 
 ### Changed
