@@ -4,6 +4,14 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.206] - 2026-11-30
+
+### Added
+- _FLUA.debuggerOff/On — drop/reinstall the mobdebug hook around heavy computations
+
+### Changed
+- fix
+
 ## [0.1.205] - 2026-11-30
 
 ### Added
