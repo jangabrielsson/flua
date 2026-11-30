@@ -488,6 +488,14 @@ end
 json = require("json")
 _FLUA.json = json
 
+-- bit32/bit: the HC3 (Lua 5.3) ships bit32; flua's Lua 5.4 dropped it for
+-- the native & | ~ << >> operators. HC3 code — and bundled libs like sha2,
+-- which probe for bit/bit32 and fall back to slow pure-Lua arithmetic —
+-- keeps calling the library, so flua provides fast native-backed shims as
+-- globals in every QA environment (see lib/bits.lua).
+local _bits = assert(loadfile(_PY.runtime_dir .. "/lib/bits.lua"))()
+bit32, bit = _bits.bit32, _bits.bit
+
 -- flua-test: the verify-loop assertions library (see docs/notes-agents.md).
 -- Registered via package.preload, so require("flua-test") works with no
 -- files on disk and, being require'd rather than --%%file'd, never travels

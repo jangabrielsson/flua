@@ -29,6 +29,13 @@ authoritative facts (`version`, `lupa`, `lua`, `python`, `integerBytes`,
 - **The HC3 controller runs Lua 5.3** (its own `lua_engine`). QAs that must
   run on both flua and a real controller stick to the **common subset** —
   avoid 5.4-only syntax and 5.4-changed semantics in QA code.
+- **`bit32`/`bit` shims**: Lua 5.4 dropped the 5.3 `bit32` library, so flua
+  ships fast native-operator-backed `bit32` and `bit` (LuaBitOp) globals in
+  every QA environment (`src/flua/lua/lib/bits.lua`) — HC3 code keeps its
+  `bit32.band(...)`/`bit.band(...)` calls, and bundled libs like `sha2`
+  take the fast path instead of their pure-Lua fallback. `bit32`'s
+  unsigned-32-bit domain is preserved (`arshift` fills with copies of
+  bit 31).
 - The LuaLS setup (`.luarc.json` + `.luals/`) targets **Lua 5.4** — it
   documents the flua development loop, not the controller runtime.
 

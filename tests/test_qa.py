@@ -1152,6 +1152,35 @@ async def test_device_id_pin_rejects_bad_ids(capsys) -> None:
 
 
 @pytest.mark.asyncio
+async def test_bit32_and_bit_shims(capsys) -> None:
+    # bit32/bit shims over the native operators: the HC3 (Lua 5.3) ships
+    # bit32 — HC3 code and bundled libs (sha2) probe for it and fall back
+    # to slow pure-Lua arithmetic without it. The shims keep bit32's
+    # unsigned-32-bit domain (arshift fills with copies of bit 31).
+    loader_code = (
+        "print('BAND', bit32.band(0xff, 0x0f), bit32.bor(1, 2), bit32.bxor(5, 3))\n"
+        "print('SHIFT', bit32.lshift(1, 8), bit32.rshift(256, 4), bit32.arshift(0x80000000, 31))\n"
+        "print('ROT', bit32.lrotate(1, 1), bit32.rrotate(1, 1), bit32.bnot(0))\n"
+        "print('BIT', bit.band(12, 10), bit.tobit(2^31 + 5), bit.tohex(-1))\n"
+        "print('EX', bit32.extract(0x12345678, 8, 16), bit32.replace(0x12345678, 0xff, 8, 8))\n"
+        "_FLUA.exit(0)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(None, loader_code, {}, "loader")
+        await wait_until(lambda: not engine.is_running())
+    finally:
+        await engine.stop()
+    out = capsys.readouterr().out
+    assert "BAND 15 3 6" in out
+    assert "SHIFT 256 16 4294967295" in out
+    assert "ROT 2 2147483648 4294967295" in out
+    assert "BIT 8 -2147483643 ffffffff" in out
+    assert "EX 52 305463160" in out
+
+
+@pytest.mark.asyncio
 async def test_load_sim_device_roller_shutter(capsys) -> None:
     # the rollerShutter sim device mirrors the HC3's quickapp template:
     # open/close move value (99/0), stop halts without changing it, setValue
