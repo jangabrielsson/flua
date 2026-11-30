@@ -37,6 +37,11 @@ class HubProvider implements vscode.TreeDataProvider<TreeNode> {
   private filter = "";
   private readonly onChange = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.onChange.event;
+  /** The QA the tree has selected — the fallback for context-menu
+   * commands: VS Code does NOT pass the tree item's command.arguments to
+   * other menu commands (only to the item's own click command), so the
+   * selection is the reliable channel. */
+  selectedQa?: QaInfo;
 
   constructor(
     private readonly context: vscode.ExtensionContext
@@ -126,15 +131,6 @@ class HubProvider implements vscode.TreeDataProvider<TreeNode> {
       vscode.TreeItemCollapsibleState.None
     );
     item.contextValue = "fluaQa";
-    // context-menu commands receive the tree item's DECLARED arguments —
-    // without this every flua.hub.* handler gets `qa` undefined and fails
-    // silently. Single-click opens the same actions quick-pick the menu
-    // offers, so both paths pass the QaInfo.
-    item.command = {
-      command: "flua.hub.showActions",
-      title: "QA actions",
-      arguments: [qa],
-    };
     item.description = `${qa.id} · ${qa.type}`;
     // the staleness badge: the project was unpacked from an older hub
     // version than the one hubList now reports — a re-download is due
@@ -432,12 +428,19 @@ async function switchHub(
   provider.refresh();
 }
 
-function requireQa(qa: QaInfo | undefined): qa is QaInfo {
-  if (qa) {
-    return true;
+async function withQa(
+  provider: HubProvider,
+  qa: QaInfo | undefined,
+  fn: (qa: QaInfo) => Promise<void> | void
+): Promise<void> {
+  // the click command passes its arguments; context-menu commands do not —
+  // fall back to the tree's current selection
+  const resolved = qa ?? provider.selectedQa;
+  if (!resolved) {
+    void vscode.window.showErrorMessage("flua: no QA selected");
+    return;
   }
-  void vscode.window.showErrorMessage("flua: no QA selected");
-  return false;
+  await fn(resolved);
 }
 
 function registerCommands(
@@ -453,76 +456,81 @@ function registerCommands(
 
     vscode.commands.registerCommand("flua.hub.filter", () => void provider.setFilter()),
 
-    vscode.commands.registerCommand("flua.hub.showActions", async (qa?: QaInfo) => {
-      if (!requireQa(qa)) {
-        return;
-      }
-      const dir = knownDir(context, provider.hubSerial(), qa.id);
-      const labels = [
-        { label: "View (.fqa)", detail: "open in the flua package editor (cached)" },
-        { label: "Download", detail: dir ? `into ${dir}` : "download + unpack into the workspace" },
-        { label: "Update (upload local changes)" },
-        { label: "Run (UI)" },
-        { label: "Pack into .fqa" },
-        { label: "Copy id" },
-      ];
-      const picked = await vscode.window.showQuickPick(labels, {
-        placeHolder: `${qa.name} (${qa.id})`,
-      });
-      if (!picked) {
-        return;
-      }
-      if (picked.label === "View (.fqa)") {
-        await viewFqa(context, provider, qa);
-      } else if (picked.label === "Download") {
-        await downloadForEdit(context, provider, qa);
-      } else if (picked.label.startsWith("Update")) {
-        await actionUpdate(context, provider, qa);
-      } else if (picked.label === "Run (UI)") {
-        await actionRunUi(context, provider, qa);
-      } else if (picked.label === "Pack into .fqa") {
-        await actionPack(context, provider, qa);
-      } else if (picked.label === "Copy id") {
-        await vscode.env.clipboard.writeText(String(qa.id));
-        void vscode.window.showInformationMessage(`flua: copied QA id ${qa.id}`);
-      }
-    }),
+    vscode.commands.registerCommand("flua.hub.showActions", (qa?: QaInfo) =>
+      void withQa(provider, qa, async (q) => {
+        const dir = knownDir(context, provider.hubSerial(), q.id);
+        const labels = [
+          { label: "View (.fqa)", detail: "open in the flua package editor (cached)" },
+          { label: "Download", detail: dir ? `into ${dir}` : "download + unpack into the workspace" },
+          { label: "Update (upload local changes)" },
+          { label: "Run (UI)" },
+          { label: "Pack into .fqa" },
+          { label: "Copy id" },
+        ];
+        const picked = await vscode.window.showQuickPick(labels, {
+          placeHolder: `${q.name} (${q.id})`,
+        });
+        if (!picked) {
+          return;
+        }
+        if (picked.label === "View (.fqa)") {
+          await viewFqa(context, provider, q);
+        } else if (picked.label === "Download") {
+          await downloadForEdit(context, provider, q);
+        } else if (picked.label.startsWith("Update")) {
+          await actionUpdate(context, provider, q);
+        } else if (picked.label === "Run (UI)") {
+          await actionRunUi(context, provider, q);
+        } else if (picked.label === "Pack into .fqa") {
+          await actionPack(context, provider, q);
+        } else if (picked.label === "Copy id") {
+          await vscode.env.clipboard.writeText(String(q.id));
+          void vscode.window.showInformationMessage(`flua: copied QA id ${q.id}`);
+        }
+      })
+    ),
 
     vscode.commands.registerCommand("flua.hub.download", (qa?: QaInfo) =>
-      requireQa(qa) ? void downloadForEdit(context, provider, qa) : undefined
+      void withQa(provider, qa, (q) => downloadForEdit(context, provider, q))
     ),
 
     vscode.commands.registerCommand("flua.hub.view", (qa?: QaInfo) =>
-      requireQa(qa) ? void viewFqa(context, provider, qa) : undefined
+      void withQa(provider, qa, (q) => viewFqa(context, provider, q))
     ),
 
     vscode.commands.registerCommand("flua.hub.update", (qa?: QaInfo) =>
-      requireQa(qa) ? void actionUpdate(context, provider, qa) : undefined
+      void withQa(provider, qa, (q) => actionUpdate(context, provider, q))
     ),
 
     vscode.commands.registerCommand("flua.hub.runUi", (qa?: QaInfo) =>
-      requireQa(qa) ? void actionRunUi(context, provider, qa) : undefined
+      void withQa(provider, qa, (q) => actionRunUi(context, provider, q))
     ),
 
     vscode.commands.registerCommand("flua.hub.pack", (qa?: QaInfo) =>
-      requireQa(qa) ? void actionPack(context, provider, qa) : undefined
+      void withQa(provider, qa, (q) => actionPack(context, provider, q))
     ),
 
-    vscode.commands.registerCommand("flua.hub.copyId", async (qa?: QaInfo) => {
-      if (!requireQa(qa)) {
-        return;
-      }
-      await vscode.env.clipboard.writeText(String(qa.id));
-      void vscode.window.showInformationMessage(`flua: copied QA id ${qa.id}`);
-    })
+    vscode.commands.registerCommand("flua.hub.copyId", (qa?: QaInfo) =>
+      void withQa(provider, qa, async (q) => {
+        await vscode.env.clipboard.writeText(String(q.id));
+        void vscode.window.showInformationMessage(`flua: copied QA id ${q.id}`);
+      })
+    )
   );
 }
 
 export function registerHub(context: vscode.ExtensionContext): void {
   const provider = new HubProvider(context);
-  context.subscriptions.push(
-    vscode.window.registerTreeDataProvider("flua.hub", provider)
-  );
+  const treeView = vscode.window.createTreeView("flua.hub", {
+    treeDataProvider: provider,
+  });
+  context.subscriptions.push(treeView);
+  // right-click selects the item, so the selection tracks the QA the
+  // context-menu command should act on
+  treeView.onDidChangeSelection((event) => {
+    const first = event.selection[0];
+    provider.selectedQa = first?.kind === "qa" ? first.qa : undefined;
+  });
   registerCommands(context, provider);
   void provider.fetch();
   void new QaCache(context).prune(); // old cache entries: fire-and-forget
