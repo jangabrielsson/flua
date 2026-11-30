@@ -428,19 +428,43 @@ async function switchHub(
   provider.refresh();
 }
 
+/** What VS Code hands a view/item/context command is the provider's TREE
+ * NODE ({kind: "qa", qa}), not the declared command.arguments — unwrap it
+ * and validate, so a bogus shape can never slip through. */
+function asQaInfo(value: unknown): QaInfo | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const node = value as { kind?: string; qa?: QaInfo };
+  if (node.kind === "qa" && node.qa && typeof node.qa.id === "number") {
+    return node.qa;
+  }
+  const qa = value as Partial<QaInfo>;
+  if (typeof qa.id === "number" && typeof qa.name === "string") {
+    return qa as QaInfo;
+  }
+  return undefined;
+}
+
 async function withQa(
   provider: HubProvider,
-  qa: QaInfo | undefined,
+  qa: unknown,
   fn: (qa: QaInfo) => Promise<void> | void
 ): Promise<void> {
-  // the click command passes its arguments; context-menu commands do not —
-  // fall back to the tree's current selection
-  const resolved = qa ?? provider.selectedQa;
+  // the click command passes the declared QaInfo; context-menu commands
+  // pass the tree node (unwrapped above) — the selection is the fallback
+  const resolved = asQaInfo(qa) ?? provider.selectedQa;
   if (!resolved) {
     void vscode.window.showErrorMessage("flua: no QA selected");
     return;
   }
-  await fn(resolved);
+  try {
+    await fn(resolved);
+  } catch (err) {
+    void vscode.window.showErrorMessage(
+      `flua: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
 }
 
 function registerCommands(
