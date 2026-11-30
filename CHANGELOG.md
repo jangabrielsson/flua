@@ -4,6 +4,12 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.204] - 2026-11-30
+
+### Fixed
+- unwrap the tree node VS Code passes to hub context-menu commands; surface handler errors
+- hub context-menu commands act on the tree selection (VS Code passes no args from view/item/context)
+
 ## [0.1.203] - 2026-11-29
 
 ### Fixed
