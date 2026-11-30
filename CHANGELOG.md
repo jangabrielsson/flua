@@ -4,6 +4,14 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.205] - 2026-11-30
+
+### Added
+- native-backed bit32/bit shims in every QA environment (HC3 Lua 5.3 compat; sha2 takes the fast path)
+
+### Changed
+- ackerman speed test
+
 ## [0.1.204] - 2026-11-30
 
 ### Fixed
