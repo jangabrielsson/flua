@@ -2466,6 +2466,13 @@ live on `_FLUA` so your code stays portable:
   like `--%%keep-alive:true` but at runtime and in every mode; the QA's
   exit clears it. The bundled sim devices call it in `onInit` (no
   `setInterval` hack needed)
+- `_FLUA.debuggerOff()` / `_FLUA.debuggerOn()` — drop/reinstall the
+  debugger's line hook around heavy computations: under the debugger every
+  executed line crosses the hook, so a compute loop runs orders of
+  magnitude slower; wrap it in `debuggerOff()` … `debuggerOn()` to run it
+  at full speed (breakpoints don't fire inside the pair, timers do).
+  No-ops without an attached debugger — and on a real HC3 `_FLUA` does not
+  exist, so guard with `if _FLUA then`
 - `_FLUA.qa(id)` — another QA's QuickApp instance (lupa proxy)
 - `_FLUA.loadFile(path)` — load a Lua file and return a chunk bound to this
   QA's environment (`fibaro`/`api`/`net` visible inside): the sanctioned

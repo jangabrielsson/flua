@@ -1181,6 +1181,28 @@ async def test_bit32_and_bit_shims(capsys) -> None:
 
 
 @pytest.mark.asyncio
+async def test_debugger_toggle_noops_without_debugger(capsys) -> None:
+    # _FLUA.debuggerOff/On drop/reinstall the mobdebug line hook around
+    # heavy computations; without an attached debugger they must no-op
+    loader_code = (
+        "_FLUA.debuggerOff()\n"
+        "print('OFF-OK')\n"
+        "_FLUA.debuggerOn()\n"
+        "print('ON-OK')\n"
+        "_FLUA.exit(0)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(None, loader_code, {}, "loader")
+        await wait_until(lambda: not engine.is_running())
+    finally:
+        await engine.stop()
+    out = capsys.readouterr().out
+    assert "OFF-OK" in out and "ON-OK" in out
+
+
+@pytest.mark.asyncio
 async def test_load_sim_device_roller_shutter(capsys) -> None:
     # the rollerShutter sim device mirrors the HC3's quickapp template:
     # open/close move value (99/0), stop halts without changing it, setValue

@@ -569,6 +569,25 @@ function _FLUA.startDebugger(host, port)
   end
 end
 
+-- Drop/reinstall the debugger's line hook around heavy computations: with
+-- the hook installed, every executed line crosses the Lua boundary, so a
+-- compute-heavy loop runs orders of magnitude slower under the debugger.
+-- debuggerOff() removes the hook from the calling QA's coroutine (timers
+-- still fire, the run is unaffected); debuggerOn() reinstalls it with the
+-- debugger's mask. Both no-op when no debugger is attached — and on a real
+-- HC3, where _FLUA does not exist, so guard with `if _FLUA then`.
+function _FLUA.debuggerOff()
+  if _FLUA.mobdebug then
+    _FLUA.mobdebug.off()
+  end
+end
+
+function _FLUA.debuggerOn()
+  if _FLUA.mobdebug then
+    _FLUA.mobdebug.on()
+  end
+end
+
 -- -------------------------------------------------------------------- async
 -- Coroutine-based async/await over the message model.
 --
