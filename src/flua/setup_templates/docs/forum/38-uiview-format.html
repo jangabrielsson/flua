@@ -59,7 +59,10 @@ Verified working.</li>
 <li><b>color</b> — any CSS color string. On a <b>button</b> it is the
 background tint (verified). On a <b>label</b> it does nothing — the app's
 skin CSS owns the label text color, and v2 labels render plain text (HTML
-tags show literally). The v1 label is still the rich-text route.</li>
+tags show literally). The v1 label is still the rich-text route.
+(flua's web viewer is deliberately more lenient: it renders label HTML —
+so v1-style rich labels preview in flua, while the HC3's v2 view shows the
+tags literally. The v1 view itself the viewer does not render yet.)</li>
 </ul>
 
 <h3>classes</h3>
