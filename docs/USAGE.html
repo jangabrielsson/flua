@@ -2391,10 +2391,9 @@ end)
   built-in's behavior — the pattern for prototyping panel logic in Lua
   (delayed state transitions via <code>setTimeout</code>, events via
   <code>_FLUA.postRefreshEvent</code>) before promoting it to a Python built-in once
-  the contract is understood. <code>examples/alarm-logic.lua</code> (the module) +
-  <code>examples/alarm-panel.lua</code> (deployed as a QA with arm/disarm UI) +
-  <code>examples/uses-alarm-panel.lua</code> (a consumer QA) demonstrate the whole
-  loop. Precedence: override (any QA's) &gt; built-in &gt; normal registered
+  the contract is understood. <code>examples/alarm-logic.lua</code> (the module)
+  demonstrates the loop. Precedence: override (any QA's) &gt; built-in &gt;
+  normal registered
   (any QA's) &gt; 404/remote; among several matches, the earliest
   registration wins.</li>
 <li><code>req</code> = <code>{method, path, params, query, body}</code> — <code>{name}</code> segments become

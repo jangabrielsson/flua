@@ -227,30 +227,3 @@ def test_override_route_beats_builtin() -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "true 1" in result.stdout  # the FAKE won over the real device
-
-
-def test_example_alarm_panel_deployed_as_qa() -> None:
-    # v2: the mock alarm panel deployed AS A QA (its UI is a sim device),
-    # a separate consumer QA resolves its api.* calls through the panel's
-    # override routes — delayed arming + refreshState events end to end
-    result = subprocess.run(
-        [
-            *FLOA,
-            "--api",
-            "local",
-            "--color",
-            "never",
-            "examples/alarm-panel.lua",
-            "examples/uses-alarm-panel.lua",
-        ],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "ARM 202" in result.stdout
-    assert "EVENT false" in result.stdout  # the arming phase
-    assert "EVENT true" in result.stdout  # armed after the exit delay
-    assert "PHASE true true" in result.stdout
