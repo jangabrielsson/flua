@@ -2865,6 +2865,9 @@ mobdebug.done = done
 -- flua patch: the mask ensure_hookmask intends (the main thread's actual
 -- hook can lag — sethook inside a hook only affects the current thread)
 mobdebug.currentMask = function() return hookmask end
+-- flua patch: whether the debugger is actually attached (connected) —
+-- _FLUA.debuggerAttached() consults this so QAs can detect a debugged run
+mobdebug.attached = function() return isrunning() and server ~= nil end
 mobdebug.pause = function() state.step_into = true end
 mobdebug.yield = nil -- callback
 mobdebug.output = output

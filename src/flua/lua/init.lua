@@ -564,9 +564,25 @@ function _FLUA.startDebugger(host, port)
   end)
   if ok2 then
     _FLUA.mobdebug = mobdebug
+    print(
+      "flua: mobdebug attached (port "
+        .. tostring(port or 8172)
+        .. ") — the debug hook slows QA code; wrap heavy loops in "
+        .. "_FLUA.debuggerOff()/debuggerOn()"
+    )
   else
     print("Warning: mobdebug failed: " .. tostring(err))
   end
+end
+
+-- True while a debugger is actually connected (the VS Code mobdebug
+-- extension attaches on both F5 run and debug launches) — QAs can log it
+-- or decide about debuggerOff. False without an attached debugger, and
+-- (like every _FLUA call) absent on a real HC3: guard with `if _FLUA then`.
+function _FLUA.debuggerAttached()
+  return _FLUA.mobdebug ~= nil
+    and _FLUA.mobdebug.attached ~= nil
+    and _FLUA.mobdebug.attached()
 end
 
 -- Drop/reinstall the debugger's line hook around heavy computations: with

@@ -206,6 +206,12 @@ offline playground):
   viewer server (`--ui 8090`): debug your QA while its UI is rendered at
   `http://127.0.0.1:8090/`.
 
+A debugged run is announced in the log (`flua: mobdebug attached (port N)`),
+and `_FLUA.debuggerAttached()` tells the QA itself. The debug hook costs
+speed — with no breakpoints the hook drops to call events only, with
+breakpoints/stepping it fires per line — so wrap heavy loops in
+`_FLUA.debuggerOff()` … `_FLUA.debuggerOn()` (no-ops without a debugger).
+
 While you step through code, `print`/`self:debug` output appears **immediately**
 — logs never queue behind a paused program.
 
@@ -2490,6 +2496,9 @@ live on `_FLUA` so your code stays portable:
   at full speed (breakpoints don't fire inside the pair, timers do).
   No-ops without an attached debugger — and on a real HC3 `_FLUA` does not
   exist, so guard with `if _FLUA then`
+- `_FLUA.debuggerAttached()` — true while a debugger is connected (the VS
+  Code mobdebug extension attaches on F5 run AND debug launches), false
+  otherwise — for logging or deciding about `debuggerOff`
 - `_FLUA.qa(id)` — another QA's QuickApp instance (lupa proxy)
 - `_FLUA.loadFile(path)` — load a Lua file and return a chunk bound to this
   QA's environment (`fibaro`/`api`/`net` visible inside): the sanctioned
