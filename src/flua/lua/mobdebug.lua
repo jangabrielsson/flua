@@ -987,7 +987,7 @@ local done  -- flua patch: forward declaration; the hook calls done() to
 local debug_hook  -- flua patch: forward declaration for ensure_hookmask
 local hookmask = "lcr"  -- flua patch: the active sethook mask (nil = off)
 local hookcount = 0  -- flua patch: the active sethook count (count-only hook)
-local IDLE_POLL = 200  -- flua patch: idle poll every N instructions
+local IDLE_POLL = 1000  -- flua patch: idle poll every N instructions
 
 -- flua patch: dynamic hook mask — line hooks only while stepping or when
 -- breakpoints exist; an attached-but-idle session uses a COUNT hook (one
@@ -1042,6 +1042,11 @@ debug_hook = function(event, line)
     -- flua patch: step-flag/breakpoint changes (RUN/STEP/SETB/DELB) land
     -- here — on the debugee thread, where sethook targets the right thread
     ensure_hookmask()
+  end
+  -- flua patch: the idle count hook needs nothing but the poll above —
+  -- skip the jit/abort/seen_hook preamble (no stack-depth or line work)
+  if event == "count" then
+    return
   end
   -- (1) LuaJIT needs special treatment. Because debug_hook is set for
   -- *all* coroutines, and not just the one being debugged as in regular Lua
