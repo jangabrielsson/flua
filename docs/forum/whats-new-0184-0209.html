@@ -1,0 +1,129 @@
+<h2>What's new in flua — 0.1.184 through 0.1.209</h2>
+
+<p>Twenty-six releases, and one theme runs through them: <b>flua grew from
+a QuickApp sandbox into a simulator of your actual house</b>. You can now
+snapshot the real controller — devices, rooms, globals, scenes, alarms —
+and get a live, behaving copy to develop against. The alarm system stopped
+being a sketch. And the debugger stopped taxing you just for being
+attached. Most of it exists because someone hit a wall first, as usual.</p>
+
+<h3>Your real house, simulated</h3>
+
+<p>This is the release-range's big story. A house JSON (or one captured
+from the controller) used to be inert furniture — devices you could list
+but not drive. Now:</p>
+
+<ul>
+<li><b><code>--%%deviceId:N</code> pins a QA to a real device id.</b> A
+downloaded QA (<code>--tool downloadQA</code>) writes the pin into its own
+header, so running the downloaded file makes it <i>be</i> that device in
+the sim — same id, same name, real code. The bundled simulated devices
+(<code>_FLUA.loadSimDevice</code>) take the pin too.</li>
+<li><b><code>"emulate"</code> makes the house behave.</b> Add
+<code>"emulate": [45, 46]</code> — or <code>"emulate": "all"</code> — to
+your seed JSON, and flua instantiates the bundled sim device behind every
+listed device, pinned to its real id. <code>fibaro.call(45, "turnOn")</code>
+drives the emulated lamp, rooms survive, and sensors behave like sensors.</li>
+<li><b>Physical device types just work.</b> A Fibaro model type like
+<code>com.fibaro.FGMS001</code> has no sim device of its own — flua walks
+the catalog's base-type chain and finds its <code>motionSensor</code>
+template. Copy the types from your real house; you don't need to map them.</li>
+<li><b><code>--tool createDB --full</code> captures the whole house.</b>
+Devices (QuickApps excluded — they are code, not house data), rooms,
+sections, global variables, scenes, alarm partitions and profiles, in seed
+shape. Combine it with <code>"emulate": "all"</code> and one line turns the
+capture into a working house.</li>
+<li><b>Honesty about online mode.</b> Run that seeded house online and a
+same-id device on the controller is shadowed by the emulated copy — flua
+now says so at startup and once per clashing id, instead of pretending.</li>
+</ul>
+
+<p>Also in this corner: a <code>rollerShutter</code> sim device joins the
+bundled set; <b><code>bit32</code>/<code>bit</code> shims</b> (fast,
+native-backed) restore the HC3's Lua 5.3 bit library so crypto-heavy HC3
+code — <code>sha2</code> included — runs at full speed instead of falling
+back to slow pure-Lua arithmetic.</p>
+
+<h3>The alarm system, for real</h3>
+
+<p>The <code>/alarms/v1/*</code> endpoints are now served natively — no
+sim device to load first:</p>
+
+<ul>
+<li><b>Partitions with a <code>devices</code> list.</b> A partition
+breaches when any listed sensor breaches (binarySensor types —
+<code>value == true</code> is the breach state). Arming while a window is
+open kicks the alarm off immediately.</li>
+<li><b><code>tryArm</code> — the check-before-arm.</b> It returns
+<code>armDelayed</code> plus the breached device ids when something is
+open, and arms when everything is clear — exactly what you want before
+leaving the house.</li>
+<li><b>Deployed <code>com.fibaro.alarmPartition</code> QAs are partitions
+too.</b> Arming dispatches their own <code>arm</code> action; their state
+mirrors into the partition view and the event feed. Deploy one, it appears;
+remove it, it's gone.</li>
+<li><b>Events like the controller emits them.</b>
+<code>AlarmPartitionArmedEvent</code> on arm/disarm, and
+<code>HomeDisarmStateChangedEvent</code> — newValue/oldValue carrying the
+<i>disarmed</i> state, only on house transitions (there is no
+HomeArmStateChangedEvent — we learned that from the real thing).</li>
+<li><b>Fresh-controller start.</b> The sim no longer invents partition 1;
+it starts partition-less, like a factory HC3. Seed or create your zones.</li>
+</ul>
+
+<h3>Debugging without the tax</h3>
+
+<p>Attaching the VS Code debugger used to slow a tight loop by 10–100x —
+even with zero breakpoints. Two things changed:</p>
+
+<ul>
+<li><b>The idle hook is now a count hook.</b> With no breakpoints and no
+stepping, the debugger polls once per 1000 instructions instead of on
+every call — the ackermann benchmark went from ~30x to ~113x of terminal
+speed, and real QA code doesn't feel it at all. Mid-run breakpoints still
+work: the poll is the channel that receives them.</li>
+<li><b>You can see what you're paying.</b> The run announces
+<code>flua: mobdebug attached</code>, <code>_FLUA.debuggerAttached()</code>
+answers the question in code, and <code>_FLUA.debuggerMask()</code> tells
+you the live cost state (<code>"lcr"</code> = line hooks, <code>"c"</code>
+= the idle poll, <code>nil</code> = no hook). For hot loops there's
+<code>_FLUA.debuggerOff()</code> / <code>_FLUA.debuggerOn()</code>.</li>
+<li><b>The event feed stopped dropping things.</b> One pump sweep now
+delivers every refreshStates event — route-recorded, QA-recorded, mirrored
+— to every <code>RefreshStateSubscriber</code>. Alarm events included.</li>
+</ul>
+
+<h3>The VS Code hub explorer works</h3>
+
+<p>The HC3 explorer view's right-click menu had a silent bug: every command
+received an empty argument and failed invisibly. Download, View, Update,
+Run, Pack and Copy id now work — commands act on the selected QA, and a
+hub that's out of reach says so instead of failing quietly.</p>
+
+<h3>Smaller things that matter</h3>
+
+<ul>
+<li><b><code>--tool log 1464</code></b> — tail a QA's debug messages from
+the controller: the whole current buffer first (nothing lost between
+commands), then a live stream until Ctrl-C. The upload-then-watch loop in
+one command.</li>
+<li><b><code>--%%keep-alive:true</code> works everywhere.</b> The
+directive is now the portable form of <code>_FLUA.keepAlive()</code> —
+offline included, and a plain comment on the real HC3, so one file ships
+unchanged.</li>
+<li><b><code>--tool api</code></b> — probe the HC3 (or the sim) without
+curl, with pretty JSON and status codes.</li>
+<li><b>The uiView format grew and got documented.</b> Dividers
+(<code>classes={"borderTop"}</code>), vertical columns of nested rows, and
+the <a href="/docs/forum/38-uiview-format.html">field guide</a> now
+explains the classes that confused everyone — <code>textPositionBelow</code>,
+<code>toggle</code>, the slider one-liners, and that
+<code>glued</code>/<code>panel</code>/<code>dividers</code> live on the
+container row.</li>
+<li><b>The tutorial got a full refresh.</b> Every chapter re-verified
+against the engine — corrected commands, honest output blocks, and a
+rebuilt PDF.</li>
+</ul>
+
+<p><small>flua: https://github.com/jangabrielsson/flua · the uiView field
+guide: <a href="/docs/forum/38-uiview-format.html">post 38</a></small></p>
