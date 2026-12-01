@@ -22,6 +22,7 @@ from ..devices import (
     catalog_types,
     schema_for,
     skeleton_for,
+    type_is_a,
 )
 from ..suncalc import sunrise_sunset
 
@@ -365,6 +366,98 @@ class SimState:
         except (TypeError, ValueError):
             return None
 
+    # -- alarm partitions ------------------------------------------------------
+
+    def qa_partition(self, qa_id: Any) -> dict[str, Any] | None:
+        """A running com.fibaro.alarmPartition QA as its partition DTO:
+        armed/breached mirror the QA's own properties — the QA's logic owns
+        them."""
+        try:
+            qa_id = int(qa_id)
+        except (TypeError, ValueError):
+            return None
+        dev = self.devices.get(qa_id)
+        if not dev or dev.get("type") != "com.fibaro.alarmPartition":
+            return None
+        props = dev.get("properties") or {}
+        return {
+            "id": qa_id,
+            "name": dev.get("name", ""),
+            "armed": props.get("armed") is True,
+            "breached": props.get("alarm") is True,
+            "armDelay": 0,
+            "breachDelay": 0,
+            "devices": [],
+        }
+
+    def qa_partition_ids(self) -> list[int]:
+        return sorted(
+            d["id"]
+            for d in self.devices.values()
+            if d.get("type") == "com.fibaro.alarmPartition"
+        )
+
+    def all_partitions(self) -> list[dict[str, Any]]:
+        """The merged partition view: state-owned (seeded + POST-created)
+        plus the running alarmPartition QAs (a QA wins on its own id)."""
+        merged = {int(p["id"]): p for p in self.alarms.values()}
+        for qa_id in self.qa_partition_ids():
+            merged[qa_id] = self.qa_partition(qa_id)
+        return [merged[i] for i in sorted(merged)]
+
+    def next_partition_id(self) -> int:
+        used = {int(p["id"]) for p in self.alarms.values()} | set(self.qa_partition_ids())
+        return max(used, default=0) + 1
+
+    def breached_device_ids(self, partition: dict[str, Any]) -> list[int]:
+        """The partition's devices that are breached right now: binarySensor
+        (or subtype) devices whose `value` is true — the sim's breach
+        convention. Stale ids in the list are skipped, never removed."""
+        out = []
+        for device_id in partition.get("devices") or []:
+            try:
+                device = self.devices.get(int(device_id))
+            except (TypeError, ValueError):
+                continue
+            if device is None:
+                continue
+            if not type_is_a(str(device.get("type") or ""), "com.fibaro.binarySensor"):
+                continue
+            if (device.get("properties") or {}).get("value") is True:
+                out.append(int(device_id))
+        return sorted(out)
+
+    def recompute_partition_breach(
+        self, partition_id: int, now: float | None = None
+    ) -> bool:
+        """breached = any listed device breached. Emits the alarm events on
+        change; returns True when the flag changed."""
+        partition = self.partition(partition_id)
+        if partition is None:
+            return False
+        breached = bool(self.breached_device_ids(partition))
+        if partition.get("breached") == breached:
+            return False
+        partition["breached"] = breached
+        self.record_alarm_event(
+            "AlarmPartitionBreachedEvent",
+            {"partitionId": partition_id, "breached": breached},
+            now,
+        )
+        self.record_alarm_event("HomeBreachedEvent", {"breached": breached}, now)
+        return True
+
+    def record_alarm_event(
+        self, event_type: str, data: dict[str, Any], now: float | None = None
+    ) -> None:
+        """An alarm-system event into the refreshStates feed (the HC3's
+        AlarmPartition*/Home* event set)."""
+        timestamp = now if now is not None else time.time()
+        self._refresh_seq += 1
+        self.events.append(
+            (self._refresh_seq, self._envelope(event_type, timestamp, "system", 0, data))
+        )
+
     # -- refreshStates feed -------------------------------------------------------
 
     def refresh_seq(self) -> int:
@@ -423,6 +516,40 @@ class SimState:
                 ),
             )
         )
+        # a sensor's value IS its breach state: re-evaluate every partition
+        # that lists this device (arm-while-breached and live breach both
+        # flow through here)
+        if name == "value":
+            device_id_i = int(device_id)
+            for partition in self.alarms.values():
+                if device_id_i in [int(d) for d in (partition.get("devices") or [])]:
+                    self.recompute_partition_breach(int(partition["id"]), now)
+        # a QA partition's armed/alarm changes mirror into the alarm event
+        # set (its own logic owns the state)
+        device = self.devices.get(int(device_id))
+        if device and device.get("type") == "com.fibaro.alarmPartition":
+            if name == "armed":
+                self.record_alarm_event(
+                    "AlarmPartitionArmedEvent",
+                    {"partitionId": int(device_id), "armed": new_value is True},
+                    now,
+                )
+                self.record_alarm_event(
+                    "HomeArmStateChangedEvent"
+                    if new_value is True
+                    else "HomeDisarmStateChangedEvent",
+                    {"newValue": True},
+                    now,
+                )
+            elif name == "alarm":
+                self.record_alarm_event(
+                    "AlarmPartitionBreachedEvent",
+                    {"partitionId": int(device_id), "breached": new_value is True},
+                    now,
+                )
+                self.record_alarm_event(
+                    "HomeBreachedEvent", {"breached": new_value is True}, now
+                )
         return self.events[-1][1]
 
     def record_action_event(self, device_id: int, action: str, args: list[Any], now: float) -> None:

@@ -1203,6 +1203,41 @@ async def test_debugger_toggle_noops_without_debugger(capsys) -> None:
 
 
 @pytest.mark.asyncio
+async def test_alarm_partition_qa_tracked_and_armed(capsys) -> None:
+    # a deployed com.fibaro.alarmPartition QA IS a partition: it appears in
+    # the list, arm dispatches its own action (armed flips through the QA's
+    # updateProperty), and the mirror emits the alarm events
+    loader_code = (
+        "setTimeout(function()\n"
+        "  local p = _FLUA.loadSimDevice('alarmPartition', {'name:Garage'})\n"
+        "  print('QA', p)\n"
+        "  setTimeout(function()\n"
+        "    local parts = api.get('/alarms/v1/partitions')\n"
+        "    local found = nil\n"
+        "    for _, x in ipairs(parts) do if x.id == p then found = x end end\n"
+        "    print('INLIST', found ~= nil, found and found.name)\n"
+        "    api.post('/alarms/v1/partitions/'..p..'/actions/arm')\n"
+        "    setTimeout(function()\n"
+        "      local x = api.get('/alarms/v1/partitions/'..p)\n"
+        "      print('ARMED', x.armed)\n"
+        "      _FLUA.exit(0)\n"
+        "    end, 50)\n"
+        "  end, 50)\n"
+        "end, 20)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(None, loader_code, {}, "loader")
+        await wait_until(lambda: not engine.is_running())
+    finally:
+        await engine.stop()
+    out = capsys.readouterr().out
+    assert "INLIST true Garage" in out
+    assert "ARMED true" in out
+
+
+@pytest.mark.asyncio
 async def test_load_sim_device_roller_shutter(capsys) -> None:
     # the rollerShutter sim device mirrors the HC3's quickapp template:
     # open/close move value (99/0), stop halts without changing it, setValue
@@ -1388,8 +1423,10 @@ async def test_load_sim_device_alarm_endpoint(capsys) -> None:
     # arming the QA partition dispatches to the QA's own arm action
     assert "ARM-QA 202" in out
     assert "GARDEN-ARMED true" in out
-    # POST creates a partition; arming it and the built-in both take effect
-    assert "CREATE 200" in out
+    # POST creates a partition via the NATIVE route now (201 + {id}; the
+    # endpoint's override only serves its own QA's calls) — arming it and
+    # the built-in both take effect
+    assert "CREATE 201" in out
     assert "ARM-CREATED 202" in out
     assert "ARM-BUILTIN 202" in out
     assert "\"Home\":true" in out and "\"Garden\":true" in out and "\"Garage\":true" in out

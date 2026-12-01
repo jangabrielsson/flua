@@ -17,12 +17,17 @@ from ..request import ApiRequest
 from ..state import SimState
 from .alarms import (
     partition_arm,
+    partition_create,
+    partition_delete,
     partition_disarm,
     partition_get,
+    partition_try_arm,
+    partition_update,
     partitions_arm_all,
     partitions_breached,
     partitions_disarm_all,
     partitions_list,
+    partitions_try_arm,
 )
 from .devices import (
     action_device,
@@ -163,12 +168,21 @@ ROUTES: list[tuple[str, str, Handler]] = [
     ("GET", "/customEvents/{name}/publish", custom_event_publish),
     # -- alarms (breached before {id}: overlapping patterns) ---------------------
     ("GET", "/alarms/v1/partitions", partitions_list),
+    ("POST", "/alarms/v1/partitions", partition_create),
     ("GET", "/alarms/v1/partitions/breached", partitions_breached),
-    ("GET", "/alarms/v1/partitions/{id}", partition_get),
     ("POST", "/alarms/v1/partitions/actions/arm", partitions_arm_all),
+    # the HC3's disarm spelling is DELETE .../actions/arm; /actions/disarm
+    # stays as the flua-era alias
+    ("DELETE", "/alarms/v1/partitions/actions/arm", partitions_disarm_all),
     ("DELETE", "/alarms/v1/partitions/actions/disarm", partitions_disarm_all),
+    ("POST", "/alarms/v1/partitions/actions/tryArm", partitions_try_arm),
+    ("GET", "/alarms/v1/partitions/{id}", partition_get),
+    ("PUT", "/alarms/v1/partitions/{id}", partition_update),
+    ("DELETE", "/alarms/v1/partitions/{id}", partition_delete),
     ("POST", "/alarms/v1/partitions/{id}/actions/arm", partition_arm),
+    ("DELETE", "/alarms/v1/partitions/{id}/actions/arm", partition_disarm),
     ("DELETE", "/alarms/v1/partitions/{id}/actions/disarm", partition_disarm),
+    ("POST", "/alarms/v1/partitions/{id}/actions/tryArm", partition_try_arm),
     # -- system ------------------------------------------------------------------
     ("GET", "/globalVariables", globals_list),
     ("POST", "/globalVariables", globals_create),

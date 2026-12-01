@@ -160,7 +160,7 @@ class _MockHc3(BaseHTTPRequestHandler):
                 self._send_json([])
                 return
             self._send_json(
-                [{"id": 1, "name": "Zone1", "breached": False, "armed": False}]
+                [{"id": 2, "name": "Zone2", "breached": False, "armed": False}]
             )
             return
         if self.path == "/api/rooms":
@@ -655,8 +655,9 @@ async def test_device_action_during_suspended_boot(
 async def test_partitions_served_from_hc3_online(
     tmp_path, capsys, mock_hc3, monkeypatch
 ) -> None:
-    # online: GET /alarms/v1/partitions comes from the controller, not the
-    # sim's single seeded "Home" partition
+    # online: the list is the UNION of the controller's partitions and the
+    # sim's (the sim wins on id clashes, like devices) — the sim's seeded
+    # Home stays visible next to the controller's zones
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("HC3_URL", mock_hc3)
     monkeypatch.setenv("HC3_USER", "admin")
@@ -666,17 +667,17 @@ async def test_partitions_served_from_hc3_online(
         "setTimeout(function()\n"
         "  local parts = api.get('/alarms/v1/partitions')\n"
         "  local breached = api.get('/alarms/v1/partitions/breached')\n"
-        "  print('PARTS', #parts, parts[1].name, #breached)\n"
+        "  print('PARTS', #parts, parts[1].name, parts[2].name, #breached)\n"
         "end, 20)\n"
     )
     engine = LuaEngine(api_mode="remote")
     await engine.start()
     try:
         engine.start_qa(str(script), None, {}, str(script))
-        out = await _wait_for_output(capsys, "PARTS 1 Zone1 0")
+        out = await _wait_for_output(capsys, "PARTS 2 Home Zone2 0")
     finally:
         await engine.stop()
-    assert "PARTS 1 Zone1 0" in out
+    assert "PARTS 2 Home Zone2 0" in out
 
 
 @pytest.mark.asyncio

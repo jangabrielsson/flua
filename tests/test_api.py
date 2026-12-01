@@ -1457,7 +1457,92 @@ def test_alarms_default_partition(api: Api) -> None:
 def test_alarms_breached_from_seed() -> None:
     api = Api(seed={"alarms": [{"id": 3, "name": "Garage", "armed": True, "breached": True}]})
     data, status = api.dispatch("GET", "/alarms/v1/partitions/breached")
-    assert status == 200 and [p["id"] for p in data] == [3]
+    # the real HC3 returns the breached partition IDS (array<integer>)
+    assert status == 200 and data == [3]
+
+
+def test_alarm_partition_breaches_when_a_sensor_does(api: Api) -> None:
+    # a state partition with a sensor in its devices list: the sensor's
+    # value IS the breach — flipping it breaches the partition and lands
+    # the alarm events in the feed
+    api.register_qa(5000, "motion", "com.fibaro.binarySensor", {"value": False})
+    data, status = api.dispatch(
+        "POST",
+        "/alarms/v1/partitions",
+        {"name": "Ground floor", "armDelay": 4, "breachDelay": 6, "devices": [5000]},
+    )
+    assert status == 201 and data["id"] == 2  # the seed's Home is id 1
+    partition_id = data["id"]
+    p, _ = api.dispatch("GET", f"/alarms/v1/partitions/{partition_id}")
+    assert p["breached"] is False and p["devices"] == [5000]
+    api.dispatch(
+        "POST",
+        "/plugins/updateProperty",
+        {"deviceId": 5000, "propertyName": "value", "value": True},
+        qa_id=5000,
+    )
+    p, _ = api.dispatch("GET", f"/alarms/v1/partitions/{partition_id}")
+    assert p["breached"] is True
+    ids, _ = api.dispatch("GET", "/alarms/v1/partitions/breached")
+    assert ids == [partition_id]
+    types = [e[1]["type"] for e in api.state.events]
+    assert "AlarmPartitionBreachedEvent" in types and "HomeBreachedEvent" in types
+
+
+def test_alarm_partition_arm_while_breached_kicks_immediately(api: Api) -> None:
+    # a breached sensor + arm => armed AND breached, right away (the
+    # arm-while-open alarm)
+    api.register_qa(5000, "door", "com.fibaro.doorSensor", {"value": True})
+    data, _ = api.dispatch("POST", "/alarms/v1/partitions", {"name": "P", "devices": [5000]})
+    partition_id = data["id"]
+    p, _ = api.dispatch("GET", f"/alarms/v1/partitions/{partition_id}")
+    assert p["breached"] is True  # the sensor was already breached
+    api.dispatch("POST", f"/alarms/v1/partitions/{partition_id}/actions/arm")
+    p, _ = api.dispatch("GET", f"/alarms/v1/partitions/{partition_id}")
+    assert p["armed"] is True and p["breached"] is True
+    types = [e[1]["type"] for e in api.state.events]
+    assert "AlarmPartitionArmedEvent" in types
+    assert "AlarmPartitionBreachedEvent" in types
+
+
+def test_alarm_partition_try_arm(api: Api) -> None:
+    # tryArm: the check-before-arm — blocked by breached sensors, arms when
+    # they are clear
+    api.register_qa(5000, "window", "com.fibaro.binarySensor", {"value": True})
+    data, _ = api.dispatch(
+        "POST", "/alarms/v1/partitions", {"name": "P", "armDelay": 30, "devices": [5000]}
+    )
+    partition_id = data["id"]
+    result, status = api.dispatch(
+        "POST", f"/alarms/v1/partitions/{partition_id}/actions/tryArm"
+    )
+    assert status == 200
+    assert result["result"] == "armDelayed" and result["breachedDevices"] == [5000]
+    assert result["armTime"] > 0
+    p, _ = api.dispatch("GET", f"/alarms/v1/partitions/{partition_id}")
+    assert p["armed"] is False  # the delay left it disarmed
+    # the window closes: tryArm arms it
+    api.dispatch(
+        "POST",
+        "/plugins/updateProperty",
+        {"deviceId": 5000, "propertyName": "value", "value": False},
+        qa_id=5000,
+    )
+    result, _ = api.dispatch("POST", f"/alarms/v1/partitions/{partition_id}/actions/tryArm")
+    assert result["result"] == "armed"
+    p, _ = api.dispatch("GET", f"/alarms/v1/partitions/{partition_id}")
+    assert p["armed"] is True
+
+
+def test_alarm_partition_delete_keeps_qa_owned(api: Api) -> None:
+    data, _ = api.dispatch("POST", "/alarms/v1/partitions", {"name": "P"})
+    assert api.dispatch("DELETE", f"/alarms/v1/partitions/{data['id']}") == (None, 204)
+    assert api.dispatch("GET", f"/alarms/v1/partitions/{data['id']}") == (None, 404)
+    # QA partitions own themselves: deleting one is a 404
+    api.register_qa(
+        5000, "QA partition", "com.fibaro.alarmPartition", {"armed": False, "alarm": False}
+    )
+    assert api.dispatch("DELETE", "/alarms/v1/partitions/5000") == (None, 404)
 
 
 def test_refresh_states(api: Api) -> None:

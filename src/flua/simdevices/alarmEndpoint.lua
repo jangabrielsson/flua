@@ -93,9 +93,18 @@ end
 
 local function allPartitions()
   local merged = {}
-  for _, p in ipairs(builtinPartitions()) do merged[#merged + 1] = p end
-  for _, p in ipairs(createdPartitions()) do merged[#merged + 1] = p end
-  for _, p in ipairs(qaPartitions()) do merged[#merged + 1] = p end
+  local seen = {}
+  local function add(p)
+    if not seen[p.id] then
+      seen[p.id] = true
+      merged[#merged + 1] = p
+    end
+  end
+  -- the built-in list now already carries the deployed QAs (the native
+  -- routes merge) — dedupe so a QA partition counts once
+  for _, p in ipairs(builtinPartitions()) do add(p) end
+  for _, p in ipairs(createdPartitions()) do add(p) end
+  for _, p in ipairs(qaPartitions()) do add(p) end
   table.sort(merged, function(a, b) return a.id < b.id end)
   return merged
 end

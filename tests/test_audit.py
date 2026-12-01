@@ -84,7 +84,7 @@ def test_audit_verbose_lists_missing_endpoints(tmp_path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "not simulated endpoints:" in result.stdout
     # a known-missing endpoint appears as METHOD /path
-    assert "DELETE /alarms/v1/partitions/{partitionID}" in result.stdout
+    assert "GET /alarms/v1/history/" in result.stdout
     result = subprocess.run(
         [sys.executable, "-m", "flua", "audit", "--json", "--verbose"],
         cwd=tmp_path,
@@ -96,6 +96,6 @@ def test_audit_verbose_lists_missing_endpoints(tmp_path) -> None:
     payload = json.loads(result.stdout)
     missing = payload["routes"]["missing"]
     assert isinstance(missing, list) and missing
-    assert {"method": "DELETE", "path": "/alarms/v1/partitions/{partitionID}"} in missing
+    assert {"method": "GET", "path": "/alarms/v1/history/"} in missing
     # every entry is a two-field method/path pair
     assert all(set(entry) == {"method", "path"} for entry in missing)

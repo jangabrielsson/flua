@@ -1760,10 +1760,20 @@ the view doubles as a test bench. The initial value is a number (0), never
 the skeleton's empty string, so recipes comparing `value > threshold`
 cannot crash against it.
 
-`alarmEndpoint` is the system-level one: it serves the `/alarms/v1/*`
-endpoints with the HC3's partition model — the built-in partitions,
-deployed `com.fibaro.alarmPartition` QAs (arming dispatches to the QA's
-own `arm` action), and partitions created via `POST /alarms/v1/partitions`.
+The alarm system's `/alarms/v1/*` endpoints are served **natively** (no
+sim device needed): state-owned partitions (the seeded `Home` plus ones
+created via `POST /alarms/v1/partitions`) carry a `devices` list, and a
+partition breaches when any listed sensor breaches (binarySensor types —
+`value == true` is the breach state). Arming while a sensor is already
+open kicks the alarm off immediately; `POST .../actions/tryArm` is the
+check-before-arm (it reports the breached devices and leaves the partition
+disarmed when blocked). Deployed `com.fibaro.alarmPartition` QAs are
+partitions too: arming dispatches their own `arm` action, and their
+`armed`/`alarm` properties mirror into the partition view and the
+`AlarmPartition*`/`Home*` refreshStates events. Online, the list and
+breached ids merge with the controller's (sim wins on id clashes). The
+bundled `alarmEndpoint` sim device is kept for compatibility but is
+superseded.
 
 ## Network clients
 
