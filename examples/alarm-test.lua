@@ -1,7 +1,7 @@
 --%%name:alarm-test
 --%%type:com.fibaro.genericDevice
 --%%debug:refreshState=true
---%%mode:online
+--%%mode:offline
 
 local function countPartitions()
   local partitions = api.get("/alarms/v1/partitions")
@@ -38,13 +38,5 @@ local function main()
 end
 
 function QuickApp:onInit()
-  --main()
-  local events = RefreshStateSubscriber()
-  events:subscribe(
-    function(event) return true end,
-    function(event)
-      print(json.encode(event))
-    end
-  )
-  events:run()
+  main()
 end
