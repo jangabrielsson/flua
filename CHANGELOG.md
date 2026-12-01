@@ -4,6 +4,14 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.207] - 2026-12-01
+
+### Added
+- --tool log — tail a QA's /debugMessages from the HC3 (full buffer first, then a cursor stream)
+
+### Fixed
+- --tool log tail — the HC3's last/nextLast is a backward cursor; re-poll the newest page and dedupe by id
+
 ## [0.1.206] - 2026-11-30
 
 ### Added
