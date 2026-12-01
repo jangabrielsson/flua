@@ -277,6 +277,21 @@ fibaro.alarm(1, "arm")
 fibaro.alarm(1, "disarm")
 ```
 
+Partition DTO (flua serves it natively): `{id, name, armed, breached,
+armDelay, breachDelay, devices: [ids], lastActionAt}`. `POST
+/alarms/v1/partitions` takes `{name, armDelay, breachDelay, devices}` and
+returns `201 {id}`. A partition **breaches when any listed device breaches**
+(binarySensor types: `value == true` is the breach state); arming while a
+sensor is already open breaches it immediately. `tryArm` is the
+check-before-arm: `POST .../actions/tryArm` returns
+`{id, result, armTime?, breachedDevices?}` with
+`result ∈ "notArmed" | "armed" | "armDelayed"` — blocked partitions report
+`armDelayed` + the breached device ids and stay disarmed. Deployed
+`com.fibaro.alarmPartition` QAs are partitions too (arming dispatches their
+own `arm` action). All changes emit `AlarmPartition*`/`Home*` events in the
+refreshStates feed. Online, list/breached merge with the controller's (sim
+wins on id clashes).
+
 ---
 
 ## Rooms and Sections

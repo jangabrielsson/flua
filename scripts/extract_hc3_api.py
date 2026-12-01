@@ -107,6 +107,13 @@ def main() -> int:
             props = collect_schema_props(schema)
             if props is not None:
                 schemas[name] = {"type": schema.get("type", "object"), "properties": props}
+            elif schema.get("enum") is not None or schema.get("type") not in (None, "object"):
+                # leaf schemas (string enums like PartitionArmState) carry the
+                # values agents need — keep the type + enum, nothing else
+                entry: dict = {"type": schema.get("type")}
+                if schema.get("enum") is not None:
+                    entry["enum"] = schema["enum"]
+                schemas[name] = entry
     endpoints.sort(key=lambda entry: (entry["path"], entry["method"]))
     reference = {
         "$comment": (

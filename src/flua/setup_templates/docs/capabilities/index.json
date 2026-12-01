@@ -753,6 +753,16 @@
       },
       {
         "method": "POST",
+        "path": "/alarms/v1/partitions",
+        "status": "state"
+      },
+      {
+        "method": "DELETE",
+        "path": "/alarms/v1/partitions/actions/arm",
+        "status": "state"
+      },
+      {
+        "method": "POST",
         "path": "/alarms/v1/partitions/actions/arm",
         "status": "state"
       },
@@ -762,13 +772,33 @@
         "status": "state"
       },
       {
+        "method": "POST",
+        "path": "/alarms/v1/partitions/actions/tryArm",
+        "status": "state"
+      },
+      {
         "method": "GET",
         "path": "/alarms/v1/partitions/breached",
         "status": "state"
       },
       {
+        "method": "DELETE",
+        "path": "/alarms/v1/partitions/{id}",
+        "status": "state"
+      },
+      {
         "method": "GET",
         "path": "/alarms/v1/partitions/{id}",
+        "status": "state"
+      },
+      {
+        "method": "PUT",
+        "path": "/alarms/v1/partitions/{id}",
+        "status": "state"
+      },
+      {
+        "method": "DELETE",
+        "path": "/alarms/v1/partitions/{id}/actions/arm",
         "status": "state"
       },
       {
@@ -779,6 +809,11 @@
       {
         "method": "DELETE",
         "path": "/alarms/v1/partitions/{id}/actions/disarm",
+        "status": "state"
+      },
+      {
+        "method": "POST",
+        "path": "/alarms/v1/partitions/{id}/actions/tryArm",
         "status": "state"
       },
       {
