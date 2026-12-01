@@ -4,6 +4,20 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.208] - 2026-12-01
+
+### Added
+- native HC3 alarm partitions — devices-list breach (binarySensor value), QA partitions, tryArm, alarm events, online union
+
+### Changed
+- fix
+- the idle count hook costs ~half terminal speed on tight-loop benchmarks, nothing on real QA code
+- mobdebug: idle count hook fires every 1000 instructions and skips the per-event preamble
+- mobdebug: idle attached sessions use a count hook (200 instructions) instead of call events — near-free, still receives mid-run breakpoints
+- expose the debug hook's live mask (_FLUA.debuggerMask) — the cost signal F5/^F5 can't provide
+- debugger observability: announce the mobdebug attach, expose _FLUA.debuggerAttached()
+- spec: distill leaf schemas (enum values) into hc3-api.json; document the alarm partition contract in the REST skill
+
 ## [0.1.207] - 2026-12-01
 
 ### Added
