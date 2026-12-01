@@ -4,6 +4,17 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.209] - 2026-12-01
+
+### Changed
+- drop the alarm-panel example test (the example is gone) and its docs references
+- fix
+- alarms: match the HC3's home-state events — HomeDisarmStateChangedEvent on transitions only (newValue/oldValue = disarmed state), no HomeArm variant
+- alarms: no auto-created default partition — the sim starts partition-less like a fresh controller
+
+### Fixed
+- feed events reach RefreshStateSubscribers through one pump sweep — route-recorded alarm events were never delivered
+
 ## [0.1.208] - 2026-12-01
 
 ### Added
