@@ -10,8 +10,12 @@ function ackermann(m, n)
 end
 
 -- test the ackermann function
+-- _FLUA.debuggerOff()
 local t0 = os.clock()
 local s = ackermann(3, 7)
 local t1 = os.clock()
+-- _FLUA.debuggerOn()
 print("Result:", s)
-print("Time:", (t1 - t0) / 0.113633)
+print("Time:", (t1 - t0))
+
+print(3.1371960610034 / (t1-t0))
