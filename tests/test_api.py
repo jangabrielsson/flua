@@ -1538,6 +1538,36 @@ def test_alarm_partition_try_arm(api: Api) -> None:
     assert p["armed"] is True
 
 
+def test_alarm_home_state_events_follow_transitions(api: Api) -> None:
+    # the HC3's home-state event: only on TRANSITIONS of the house's armed
+    # state, always HomeDisarmStateChangedEvent (no HomeArm variant), with
+    # newValue/oldValue = the DISARMED state
+    a, _ = api.dispatch("POST", "/alarms/v1/partitions", {"name": "A"})
+    b, _ = api.dispatch("POST", "/alarms/v1/partitions", {"name": "B"})
+
+    def home_events():
+        return [
+            e[1]
+            for e in api.state.events
+            if e[1]["type"] == "HomeDisarmStateChangedEvent"
+        ]
+
+    api.dispatch("POST", f"/alarms/v1/partitions/{a['id']}/actions/arm")
+    events = home_events()
+    assert len(events) == 1
+    assert events[0]["data"] == {"newValue": False, "oldValue": True}  # now armed
+    api.dispatch("POST", f"/alarms/v1/partitions/{b['id']}/actions/arm")
+    assert len(home_events()) == 1  # already armed: no transition
+    api.dispatch("DELETE", f"/alarms/v1/partitions/{a['id']}/actions/disarm")
+    assert len(home_events()) == 1  # B still armed: no transition
+    api.dispatch("DELETE", f"/alarms/v1/partitions/{b['id']}/actions/disarm")
+    events = home_events()
+    assert len(events) == 2
+    assert events[1]["data"] == {"newValue": True, "oldValue": False}  # disarmed
+    # and the HC3 never emits a HomeArmStateChangedEvent
+    assert all(e[1]["type"] != "HomeArmStateChangedEvent" for e in api.state.events)
+
+
 def test_alarm_partition_delete_keeps_qa_owned(api: Api) -> None:
     data, _ = api.dispatch("POST", "/alarms/v1/partitions", {"name": "P"})
     assert api.dispatch("DELETE", f"/alarms/v1/partitions/{data['id']}") == (None, 204)

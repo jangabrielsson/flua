@@ -1806,7 +1806,10 @@ check-before-arm (it reports the breached devices and leaves the partition
 disarmed when blocked). Deployed <code>com.fibaro.alarmPartition</code> QAs are
 partitions too: arming dispatches their own <code>arm</code> action, and their
 <code>armed</code>/<code>alarm</code> properties mirror into the partition view and the
-<code>AlarmPartition*</code>/<code>Home*</code> refreshStates events. Online, the list and
+<code>AlarmPartition*</code>/<code>Home*</code> refreshStates events — arm/disarm emits
+<code>AlarmPartitionArmedEvent</code> (armed bool), and house transitions emit
+<code>HomeDisarmStateChangedEvent</code> with newValue/oldValue = the DISARMED state
+(the HC3 has no HomeArm variant). Online, the list and
 breached ids merge with the controller's (sim wins on id clashes). The
 bundled <code>alarmEndpoint</code> sim device is kept for compatibility but is
 superseded.</p>

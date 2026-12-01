@@ -447,6 +447,29 @@ class SimState:
         self.record_alarm_event("HomeBreachedEvent", {"breached": breached}, now)
         return True
 
+    def record_home_state_change(
+        self, was_armed: bool, now_armed: bool, now: float | None = None
+    ) -> None:
+        """The HC3's home-state event: emitted only when the house's armed
+        state TRANSITIONS. The type is always HomeDisarmStateChangedEvent —
+        there is no HomeArmStateChangedEvent — and newValue/oldValue carry
+        the DISARMED state (house becomes armed: newValue=false,
+        oldValue=true; fully disarmed: the reverse)."""
+        if was_armed == now_armed:
+            return
+        self.record_alarm_event(
+            "HomeDisarmStateChangedEvent",
+            {"newValue": not now_armed, "oldValue": not was_armed},
+            now,
+        )
+
+    def house_armed(self) -> bool:
+        """True while ANY partition is armed — state-owned or a deployed
+        alarmPartition QA."""
+        if any(p.get("armed") for p in self.alarms.values()):
+            return True
+        return any(self.qa_partition(q).get("armed") for q in self.qa_partition_ids())
+
     def record_alarm_event(
         self, event_type: str, data: dict[str, Any], now: float | None = None
     ) -> None:
@@ -534,12 +557,16 @@ class SimState:
                     {"partitionId": int(device_id), "armed": new_value is True},
                     now,
                 )
-                self.record_alarm_event(
-                    "HomeArmStateChangedEvent"
-                    if new_value is True
-                    else "HomeDisarmStateChangedEvent",
-                    {"newValue": True},
-                    now,
+                # the house's armed state: did ANY partition armed flip it?
+                # (the HC3 emits HomeDisarmStateChangedEvent on transitions,
+                # newValue/oldValue = the disarmed state)
+                other_armed = any(p.get("armed") for p in self.alarms.values()) or any(
+                    self.qa_partition(q).get("armed")
+                    for q in self.qa_partition_ids()
+                    if q != int(device_id)
+                )
+                self.record_home_state_change(
+                    other_armed or old_value is True, other_armed or new_value is True, now
                 )
             elif name == "alarm":
                 self.record_alarm_event(

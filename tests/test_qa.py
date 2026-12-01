@@ -1264,7 +1264,7 @@ async def test_alarm_events_reach_subscribers(capsys) -> None:
     finally:
         await engine.stop()
     out = capsys.readouterr().out
-    assert "AlarmPartitionArmedEvent" in out and "HomeArmStateChangedEvent" in out
+    assert "AlarmPartitionArmedEvent" in out and "HomeDisarmStateChangedEvent" in out
 
 
 @pytest.mark.asyncio
@@ -1506,7 +1506,7 @@ async def test_load_sim_device_alarm_endpoint_live_tracking(capsys) -> None:
     feed_line = next(line for line in out.splitlines() if "FEED " in line)
     for event_type in (
         "AlarmPartitionArmedEvent",
-        "HomeArmStateChangedEvent",
+        "HomeDisarmStateChangedEvent",
         "AlarmPartitionBreachedEvent",
         "HomeBreachedEvent",
     ):

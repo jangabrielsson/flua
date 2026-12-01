@@ -288,8 +288,10 @@ check-before-arm: `POST .../actions/tryArm` returns
 `result ∈ "notArmed" | "armed" | "armDelayed"` — blocked partitions report
 `armDelayed` + the breached device ids and stay disarmed. Deployed
 `com.fibaro.alarmPartition` QAs are partitions too (arming dispatches their
-own `arm` action). All changes emit `AlarmPartition*`/`Home*` events in the
-refreshStates feed. Online, list/breached merge with the controller's (sim
+own `arm` action). Arm/disarm emits `AlarmPartitionArmedEvent`
+(armed bool); house transitions emit `HomeDisarmStateChangedEvent` with
+newValue/oldValue = the DISARMED state (no HomeArm variant exists).
+Online, list/breached merge with the controller's (sim
 wins on id clashes).
 
 ---

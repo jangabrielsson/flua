@@ -42,6 +42,7 @@ def _find(state: SimState, partition_id: Any) -> tuple[dict[str, Any] | None, bo
 
 
 def _arm_owned(state: SimState, req: ApiRequest, partition: dict[str, Any]) -> None:
+    was_armed = state.house_armed()
     partition["armed"] = True
     partition["lastActionAt"] = int(_now(req))
     state.record_alarm_event(
@@ -49,13 +50,14 @@ def _arm_owned(state: SimState, req: ApiRequest, partition: dict[str, Any]) -> N
         {"partitionId": int(partition["id"]), "armed": True},
         _now(req),
     )
-    state.record_alarm_event("HomeArmStateChangedEvent", {"newValue": True}, _now(req))
+    state.record_home_state_change(was_armed, state.house_armed(), _now(req))
     # arming while a listed sensor is already breached kicks the alarm off
     # immediately
     state.recompute_partition_breach(int(partition["id"]), _now(req))
 
 
 def _disarm_owned(state: SimState, req: ApiRequest, partition: dict[str, Any]) -> None:
+    was_armed = state.house_armed()
     partition["armed"] = False
     partition["lastActionAt"] = int(_now(req))
     state.record_alarm_event(
@@ -63,7 +65,7 @@ def _disarm_owned(state: SimState, req: ApiRequest, partition: dict[str, Any]) -
         {"partitionId": int(partition["id"]), "armed": False},
         _now(req),
     )
-    state.record_alarm_event("HomeDisarmStateChangedEvent", {"newValue": True}, _now(req))
+    state.record_home_state_change(was_armed, state.house_armed(), _now(req))
 
 
 def _dispatch_qa(req: ApiRequest, qa_id: int, action: str) -> None:
