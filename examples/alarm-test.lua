@@ -1,6 +1,7 @@
 --%%name:alarm-test
 --%%type:com.fibaro.genericDevice
 --%%debug:refreshState=true
+--%%mode:online
 
 local function countPartitions()
   local partitions = api.get("/alarms/v1/partitions")
@@ -9,6 +10,7 @@ end
 
 -------------- EOH -----------------
 local function main()
+  _FLUA.loadSimDevice("alarmPanel")
   countPartitions()
 
   api.post("/alarms/v1/partitions", {name='MyPartition'})
@@ -36,5 +38,13 @@ local function main()
 end
 
 function QuickApp:onInit()
-  main()
+  --main()
+  local events = RefreshStateSubscriber()
+  events:subscribe(
+    function(event) return true end,
+    function(event)
+      print(json.encode(event))
+    end
+  )
+  events:run()
 end
