@@ -1238,6 +1238,35 @@ async def test_alarm_partition_qa_tracked_and_armed(capsys) -> None:
 
 
 @pytest.mark.asyncio
+async def test_alarm_events_reach_subscribers(capsys) -> None:
+    # arming a state-owned partition emits AlarmPartitionArmedEvent /
+    # HomeArmStateChangedEvent to RefreshStateSubscribers (the pump's feed
+    # sweep delivers every recorded event — the route never enqueues itself)
+    loader_code = (
+        "local seen = {}\n"
+        "local sub = RefreshStateSubscriber()\n"
+        "sub:subscribe(function() return true end, function(e) seen[#seen + 1] = e.type end)\n"
+        "sub:run()\n"
+        "setTimeout(function()\n"
+        "  api.post('/alarms/v1/partitions/1/actions/arm')\n"
+        "  setTimeout(function()\n"
+        "    print('SEEN', json.encode(seen))\n"
+        "    _FLUA.exit(0)\n"
+        "  end, 50)\n"
+        "end, 20)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(None, loader_code, {}, "loader")
+        await wait_until(lambda: not engine.is_running())
+    finally:
+        await engine.stop()
+    out = capsys.readouterr().out
+    assert "AlarmPartitionArmedEvent" in out and "HomeArmStateChangedEvent" in out
+
+
+@pytest.mark.asyncio
 async def test_load_sim_device_roller_shutter(capsys) -> None:
     # the rollerShutter sim device mirrors the HC3's quickapp template:
     # open/close move value (99/0), stop halts without changing it, setValue

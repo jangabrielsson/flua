@@ -334,6 +334,10 @@ class LuaEngine:
         # fire_due pass, so the boot timer always beats them)
         self._replay_delivered = False
         self._replay_pending: list[dict[str, Any]] = []
+        # feed delivery: state.events index already swept to subscribers
+        # (the pump's one sweep covers every recorded event — routes, QAs,
+        # mirrors, replay)
+        self._feed_idx = 0
         self.env = EnvChain()  # os.getenv chain: local .env > ~/.env > process env
         # HC3 REST API: the offline sim with api_mode="local" (the explicit
         # constructor default), the real HC3 otherwise — and with None (no
@@ -1184,12 +1188,11 @@ class LuaEngine:
         # plugin device exists before onInit executes, and onInit's own api
         # calls (internalStorage, updateProperty) must find it.
         self._restore_qa_state(name, qa_id, device_properties)
-        created = self.api.register_qa(
+        self.api.register_qa(
             qa_id, name, qa_config.get("type"), device_properties, proxy=proxy_enabled
         )
-        if created is not None:
-            # every RefreshStateSubscriber learns the new device appeared
-            self.enqueue_outbound(messages.refresh_state_event(created))
+        # (the DeviceCreatedEvent reaches subscribers through the pump's feed
+        # sweep — no per-site enqueue)
         if qa_config.get("scene"):
             # a scene QA also lives in the scene table: GET /scenes serves it
             # and POST /scenes/{id}/execute runs its actions (phase 1: manual
@@ -1571,7 +1574,7 @@ class LuaEngine:
                 properties = device.setdefault("properties", {})
                 properties[str(data["property"])] = data.get("newValue")
         self.api.state.mirror_event(entry)
-        self.enqueue_outbound(messages.refresh_state_event(entry))
+        # (subscriber delivery is the pump's feed sweep — no enqueue here)
 
     def _mirror_change(self, entry: dict[str, Any]) -> None:
         self.api.state.mirror_change(entry)
@@ -2342,6 +2345,15 @@ class LuaEngine:
                 await self._drain_inbound()
             self._timers.fire_due()
             await self._drain_inbound()
+            # every feed event reaches RefreshStateSubscribers — one sweep
+            # covers route-recorded (actions, alarm events, custom events),
+            # QA-recorded, mirrored and replay events; the scattered
+            # per-site enqueues are gone
+            events = self.api.state.events
+            if self._feed_idx < len(events):
+                for _seq, entry in events[self._feed_idx:]:
+                    self.enqueue_outbound(messages.refresh_state_event(entry))
+                self._feed_idx = len(events)
             if self._replay_delivered and self._replay_pending:
                 pending, self._replay_pending = self._replay_pending, []
                 for event in pending:
@@ -3331,11 +3343,10 @@ class LuaEngine:
         new_value = event.get("newValue")
         old_value = properties.get(property_name)
         properties[property_name] = new_value
-        entry = self.api.state.record_property_event(
+        self.api.state.record_property_event(
             device_id, property_name, new_value, old_value, self.clock.time
         )
-        if entry is not None:
-            self.enqueue_outbound(messages.refresh_state_event(entry))
+        # (subscriber delivery is the pump's feed sweep — no enqueue here)
 
     def note_debugger_pause(self) -> None:
         """Freeze virtual time while the debugger waits (mobdebug yield hook)."""
