@@ -5,9 +5,9 @@
 -- The HC3 alarm system as a bundled sim device:
 --   local alarm = _FLUA.loadSimDevice("alarmEndpoint")
 --
--- The /alarms/v1/* endpoints serve THREE kinds of partitions, like the
+-- The /alarms/v1/* endpoints serve TWO kinds of partitions, like the
 -- real HC3:
---   * built-in partitions (the sim's seeded state — partition 1 "Home")
+--   * built-in partitions (the sim's seeded state)
 --   * user-deployed com.fibaro.alarmPartition QAs
 --   * partitions created through POST /alarms/v1/partitions
 --

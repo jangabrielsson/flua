@@ -1796,8 +1796,9 @@ the view doubles as a test bench. The initial value is a number (0), never
 the skeleton's empty string, so recipes comparing <code>value &gt; threshold</code>
 cannot crash against it.</p>
 <p>The alarm system's <code>/alarms/v1/*</code> endpoints are served <strong>natively</strong> (no
-sim device needed): state-owned partitions (the seeded <code>Home</code> plus ones
-created via <code>POST /alarms/v1/partitions</code>) carry a <code>devices</code> list, and a
+sim device needed): state-owned partitions (seeded or created via
+<code>POST /alarms/v1/partitions</code> — the sim starts partition-less, nothing is
+auto-created) carry a <code>devices</code> list, and a
 partition breaches when any listed sensor breaches (binarySensor types —
 <code>value == true</code> is the breach state). Arming while a sensor is already
 open kicks the alarm off immediately; <code>POST .../actions/tryArm</code> is the

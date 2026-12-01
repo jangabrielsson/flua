@@ -1773,8 +1773,9 @@ the skeleton's empty string, so recipes comparing `value > threshold`
 cannot crash against it.
 
 The alarm system's `/alarms/v1/*` endpoints are served **natively** (no
-sim device needed): state-owned partitions (the seeded `Home` plus ones
-created via `POST /alarms/v1/partitions`) carry a `devices` list, and a
+sim device needed): state-owned partitions (seeded or created via
+`POST /alarms/v1/partitions` — the sim starts partition-less, nothing is
+auto-created) carry a `devices` list, and a
 partition breaches when any listed sensor breaches (binarySensor types —
 `value == true` is the breach state). Arming while a sensor is already
 open kicks the alarm off immediately; `POST .../actions/tryArm` is the

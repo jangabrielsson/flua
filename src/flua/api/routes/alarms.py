@@ -1,7 +1,8 @@
 """Alarm partitions (hc3-rest-api misc.md, alarms section).
 
-The HC3 partition model, natively: state-owned partitions (the seeded
-"Home" plus POST-created ones — the same kind) with a devices list, breach
+The HC3 partition model, natively: state-owned partitions (seeded or
+POST-created — the same kind; nothing is auto-created) with a devices
+list, breach
 derived from listed sensors (binarySensor types with value=true), live
 com.fibaro.alarmPartition QAs as partitions (armed/breached mirror the QA's
 own properties; arm/disarm dispatches the QA's actions), and the

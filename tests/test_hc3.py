@@ -656,8 +656,8 @@ async def test_partitions_served_from_hc3_online(
     tmp_path, capsys, mock_hc3, monkeypatch
 ) -> None:
     # online: the list is the UNION of the controller's partitions and the
-    # sim's (the sim wins on id clashes, like devices) — the sim's seeded
-    # Home stays visible next to the controller's zones
+    # sim's (the sim wins on id clashes, like devices) — a seeded sim
+    # partition stays visible next to the controller's zones
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("HC3_URL", mock_hc3)
     monkeypatch.setenv("HC3_USER", "admin")
@@ -670,14 +670,17 @@ async def test_partitions_served_from_hc3_online(
         "  print('PARTS', #parts, parts[1].name, parts[2].name, #breached)\n"
         "end, 20)\n"
     )
-    engine = LuaEngine(api_mode="remote")
+    engine = LuaEngine(
+        api_mode="remote",
+        seed={"alarms": [{"id": 3, "name": "SimZone", "armed": False, "breached": False}]},
+    )
     await engine.start()
     try:
         engine.start_qa(str(script), None, {}, str(script))
-        out = await _wait_for_output(capsys, "PARTS 2 Home Zone2 0")
+        out = await _wait_for_output(capsys, "PARTS 2 Zone2 SimZone 0")
     finally:
         await engine.stop()
-    assert "PARTS 2 Home Zone2 0" in out
+    assert "PARTS 2 Zone2 SimZone 0" in out
 
 
 @pytest.mark.asyncio

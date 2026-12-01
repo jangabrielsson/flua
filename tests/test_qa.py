@@ -1248,7 +1248,8 @@ async def test_alarm_events_reach_subscribers(capsys) -> None:
         "sub:subscribe(function() return true end, function(e) seen[#seen + 1] = e.type end)\n"
         "sub:run()\n"
         "setTimeout(function()\n"
-        "  api.post('/alarms/v1/partitions/1/actions/arm')\n"
+        "  local p = api.post('/alarms/v1/partitions', {name = 'Home'})\n"
+        "  api.post('/alarms/v1/partitions/' .. p.id .. '/actions/arm')\n"
         "  setTimeout(function()\n"
         "    print('SEEN', json.encode(seen))\n"
         "    _FLUA.exit(0)\n"
@@ -1418,15 +1419,13 @@ async def test_load_sim_device_alarm_endpoint(capsys) -> None:
         "  local garden = _FLUA.loadSimDevice('alarmPartition', {'name:Garden'})\n"
         "  setTimeout(function()\n"
         "    local parts, s = api.get('/alarms/v1/partitions')\n"
-        "    print('LIST', s, #parts, parts[1].name, parts[2].name)\n"
+        "    print('LIST', s, #parts, parts[1].name)\n"
         "    local _, s2 = api.post('/alarms/v1/partitions/' .. garden .. '/actions/arm')\n"
         "    print('ARM-QA', s2)\n"
         "    local p, s3 = api.post('/alarms/v1/partitions', {name = 'Garage'})\n"
         "    print('CREATE', s3, p.id, p.name)\n"
         "    local _, s4 = api.post('/alarms/v1/partitions/' .. p.id .. '/actions/arm')\n"
         "    print('ARM-CREATED', s4)\n"
-        "    local _, s5 = api.post('/alarms/v1/partitions/1/actions/arm')\n"
-        "    print('ARM-BUILTIN', s5)\n"
         "    setTimeout(function()\n"
         "      local parts2, s6 = api.get('/alarms/v1/partitions')\n"
         "      local armed = {}\n"
@@ -1447,18 +1446,18 @@ async def test_load_sim_device_alarm_endpoint(capsys) -> None:
     finally:
         await engine.stop()
     out = capsys.readouterr().out
-    # the merged list: built-in Home + the deployed alarmPartition QA
-    assert "LIST 200 2 Home Garden" in out
+    # the merged list: the deployed alarmPartition QA (the sim starts
+    # partition-less — nothing is auto-created)
+    assert "LIST 200 1 Garden" in out
     # arming the QA partition dispatches to the QA's own arm action
     assert "ARM-QA 202" in out
     assert "GARDEN-ARMED true" in out
     # POST creates a partition via the NATIVE route now (201 + {id}; the
-    # endpoint's override only serves its own QA's calls) — arming it and
-    # the built-in both take effect
+    # endpoint's override only serves its own QA's calls) — arming it takes
+    # effect
     assert "CREATE 201" in out
     assert "ARM-CREATED 202" in out
-    assert "ARM-BUILTIN 202" in out
-    assert "\"Home\":true" in out and "\"Garden\":true" in out and "\"Garage\":true" in out
+    assert "\"Garden\":true" in out and "\"Garage\":true" in out
 
 
 @pytest.mark.asyncio
@@ -1473,7 +1472,7 @@ async def test_load_sim_device_alarm_endpoint_live_tracking(capsys) -> None:
         "    local garden = _FLUA.loadSimDevice('alarmPartition', {'name:Garden'})\n"
         "    setTimeout(function()\n"
         "      local parts, s = api.get('/alarms/v1/partitions')\n"
-        "      print('LIST', s, #parts, parts[2] and parts[2].name)\n"
+        "      print('LIST', s, #parts, parts[1] and parts[1].name)\n"
         "      fibaro.call(garden, 'arm')          -- direct: not via the endpoint\n"
         "      fibaro.call(garden, 'breached', true)\n"
         "      setTimeout(function()\n"
@@ -1502,7 +1501,7 @@ async def test_load_sim_device_alarm_endpoint_live_tracking(capsys) -> None:
         await engine.stop()
     out = capsys.readouterr().out
     # the late-started QA appears in the merged list
-    assert "LIST 200 2 Garden" in out
+    assert "LIST 200 1 Garden" in out
     # direct QA arm/breach emit the partition-level and home-level events
     feed_line = next(line for line in out.splitlines() if "FEED " in line)
     for event_type in (
@@ -1566,8 +1565,9 @@ async def test_load_sim_device_alarm_panel(capsys) -> None:
     finally:
         await engine.stop()
     out = capsys.readouterr().out
-    # the select lists the built-in Home + the deployed Garden QA
-    assert 'OPTIONS ["Home","Garden"]' in out
+    # the select lists the deployed Garden QA (the sim starts
+    # partition-less)
+    assert 'OPTIONS ["Garden"]' in out
     # picking Garden + pressing Arm drives the endpoint: label + device state
     assert "Garden (id" in out and "armed" in out
     assert "GARDEN-ARMED true" in out

@@ -176,10 +176,10 @@ class SimState:
         self.proxy_ids: set[int] = set()
         if seed:
             self.apply_seed(seed)
-        # The HC3 always has a partition and a profile; the sim does too
-        # unless the seed defines them.
-        if not self.alarms:
-            self.alarms[1] = {"id": 1, "name": "Home", "armed": False, "breached": False}
+        # The HC3 always has a profile; the sim does too unless the seed
+        # defines one. Alarm partitions are NOT auto-created — the sim
+        # starts without any (create them via POST /alarms/v1/partitions
+        # or seed them), like a fresh controller.
         if not self.profiles:
             self.profiles[1] = {"id": 1, "name": "Home", "active": True}
         # Device 1 is the HC3 itself: the zwave primary controller (the

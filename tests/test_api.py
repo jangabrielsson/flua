@@ -1435,18 +1435,22 @@ def test_scenes(api: Api) -> None:
     assert api.dispatch("POST", "/scenes/99/execute") == (None, 404)
 
 
-def test_alarms_default_partition(api: Api) -> None:
+def test_alarms_partition_arm_disarm(api: Api) -> None:
+    # the sim starts partition-less (nothing auto-created); POST creates,
+    # arm/disarm drive the state
     data, status = api.dispatch("GET", "/alarms/v1/partitions")
-    assert status == 200 and [p["id"] for p in data] == [1]
-    assert data[0]["armed"] is False
-    assert api.dispatch("POST", "/alarms/v1/partitions/1/actions/arm") == (None, 202)
-    part, _ = api.dispatch("GET", "/alarms/v1/partitions/1")
+    assert status == 200 and data == []
+    created, status = api.dispatch("POST", "/alarms/v1/partitions", {"name": "Home"})
+    assert status == 201
+    part_id = created["id"]
+    assert api.dispatch("POST", f"/alarms/v1/partitions/{part_id}/actions/arm") == (None, 202)
+    part, _ = api.dispatch("GET", f"/alarms/v1/partitions/{part_id}")
     assert part["armed"] is True
-    assert api.dispatch("DELETE", "/alarms/v1/partitions/1/actions/disarm") == (None, 202)
-    part, _ = api.dispatch("GET", "/alarms/v1/partitions/1")
+    assert api.dispatch("DELETE", f"/alarms/v1/partitions/{part_id}/actions/disarm") == (None, 202)
+    part, _ = api.dispatch("GET", f"/alarms/v1/partitions/{part_id}")
     assert part["armed"] is False
     assert api.dispatch("POST", "/alarms/v1/partitions/actions/arm") == (None, 202)
-    part, _ = api.dispatch("GET", "/alarms/v1/partitions/1")
+    part, _ = api.dispatch("GET", f"/alarms/v1/partitions/{part_id}")
     assert part["armed"] is True
     assert api.dispatch("DELETE", "/alarms/v1/partitions/actions/disarm") == (None, 202)
     assert api.dispatch("POST", "/alarms/v1/partitions/99/actions/arm") == (None, 404)
@@ -1471,7 +1475,7 @@ def test_alarm_partition_breaches_when_a_sensor_does(api: Api) -> None:
         "/alarms/v1/partitions",
         {"name": "Ground floor", "armDelay": 4, "breachDelay": 6, "devices": [5000]},
     )
-    assert status == 201 and data["id"] == 2  # the seed's Home is id 1
+    assert status == 201 and data["id"] == 1  # the sim starts partition-less
     partition_id = data["id"]
     p, _ = api.dispatch("GET", f"/alarms/v1/partitions/{partition_id}")
     assert p["breached"] is False and p["devices"] == [5000]
