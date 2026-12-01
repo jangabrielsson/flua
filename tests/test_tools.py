@@ -43,6 +43,7 @@ def test_registry_discovers_all_tools() -> None:
         "icons",
         "inspectFQA",
         "installHelper",
+        "log",
         "luacheck",
         "migrate",
         "newQA",
@@ -251,6 +252,7 @@ class _MockHc3(BaseHTTPRequestHandler):
     requests: list[tuple[str, str, object]] = []  # (method, path, body)
     next_id: int = 100
     reject_export_post: bool = False  # firmware that 400s POST /quickApp/{id}/export
+    debug_msgs: list[dict] = []  # /debugMessages buffer (cursor + tag filter)
 
     def _read_body(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -316,6 +318,17 @@ class _MockHc3(BaseHTTPRequestHandler):
             self._send([{"id": 1, "name": "Home", "armed": False}])
         elif path == "/api/profiles":
             self._send({"profiles": [{"id": 1, "name": "Admin"}], "activeProfile": 1})
+        elif path == "/api/debugMessages":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            last = int(query.get("last", ["0"])[0])
+            tag = query.get("filter", [""])[0]
+            out = [
+                m
+                for m in type(self).debug_msgs
+                if m["id"] > last and (not tag or m["tag"] == tag)
+            ]
+            next_last = max([m["id"] for m in out], default=last)
+            self._send({"nextLast": next_last, "messages": out})
         elif path == "/api/panels/location":
             self._send([{"id": 1, "name": "Home", "latitude": 57.7, "longitude": 11.97}])
         elif path.startswith("/api/devices/") and len(path.split("/")) == 4:
@@ -1212,6 +1225,44 @@ def test_create_db_tool(tmp_path, monkeypatch, capsys) -> None:
         assert "exists" in capsys.readouterr().err
     finally:
         server.shutdown()
+
+
+def test_log_tool_streams_qa_messages(tmp_path, monkeypatch, capsys) -> None:
+    # --tool log: the initial page is the controller's whole buffer for the
+    # tag (so messages between two commands are not lost), then the cursor
+    # poll streams only new ones until Ctrl-C
+    _MockHc3.debug_msgs = [
+        {"id": 1, "timestamp": 1700000000, "type": "DEBUG",
+         "tag": "QUICKAPP1464", "message": "booted"},
+        {"id": 2, "timestamp": 1700000001, "type": "DEBUG",
+         "tag": "QUICKAPP9", "message": "other QA"},
+        {"id": 3, "timestamp": 1700000002, "type": "ERROR",
+         "tag": "QUICKAPP1464", "message": "boom"},
+    ]
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _MockHc3)
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
+    try:
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        monkeypatch.setenv("HC3_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("HC3_USER", "admin")
+        monkeypatch.setenv("HC3_PASSWORD", "secret")
+        parser = argparse.ArgumentParser()
+        module = tools._TOOLS["log"]
+        module.add_arguments(parser)
+        # stop the stream after the first poll (Ctrl-C equivalent)
+        monkeypatch.setattr(
+            module.time, "sleep", lambda _: (_ for _ in ()).throw(KeyboardInterrupt())
+        )
+        assert module.run(parser, parser.parse_args(["1464"])) == 0
+        out = capsys.readouterr().out
+        assert "QUICKAPP1464" in out  # the header names the resolved tag
+        assert "booted" in out and "boom" in out
+        assert "other QA" not in out  # the tag filter stays server-side
+    finally:
+        server.shutdown()
+        _MockHc3.debug_msgs = []
 
 
 def test_create_db_full_captures_the_house(tmp_path, monkeypatch, capsys) -> None:

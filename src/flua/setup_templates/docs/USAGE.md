@@ -2025,6 +2025,11 @@ format (individual `.lua` files) and only the HC3 sees `.fqa`:
 .venv/bin/flua --tool createDB -o db.json            # -f to overwrite
 .venv/bin/flua --tool createDB --full -o house.json  # QuickApps excluded: they are code
 
+# tail a QA's debug messages from the HC3 (Ctrl-C to stop): starts from
+# the controller's current buffer, then streams new ones with a cursor
+.venv/bin/flua --tool log 1464                 # 1464 -> the QUICKAPP1464 tag
+.venv/bin/flua --tool log QUICKAPP1464 --lines 20  # newest 20, then stream
+
 # scaffold a QA project: .vscode configs + agent skills/instructions
 .venv/bin/flua --tool setup [project-dir]
 
