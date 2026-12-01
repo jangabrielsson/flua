@@ -2,9 +2,11 @@
 
 The stream starts from the controller's current buffer — everything the
 HC3 still holds for the QA, so messages logged between two commands
-(uploadQA, then log) are not lost — and then polls for new ones with the
-/ debugMessages id cursor. One tag filter, so only the QA's own lines
-print; scene/other tags stay out.
+(uploadQA, then log) are not lost — and then re-polls the newest page,
+deduping by message id (the HC3's ``last``/``nextLast`` pair is a BACKWARD
+cursor — the id of the next OLDER message — so a forward tail cannot use
+it). One tag filter, so only the QA's own lines print; scene/other tags
+stay out.
 """
 
 from __future__ import annotations
@@ -18,6 +20,9 @@ from .common import hc3_engine
 
 NAME = "log"
 HELP = "tail a QA's debug messages from the HC3 (Ctrl-C to stop)"
+
+INITIAL_PAGE = 200  # first poll: the controller's whole buffer
+STREAM_PAGE = 50  # later polls: the newest page (new arrivals)
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -41,27 +46,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _fetch_page(engine, tag: str, last: int, lines: int | None) -> tuple[list[dict], int]:
-    query: dict[str, str] = {"filter": tag, "last": str(last)}
-    if lines is not None:
-        query["offset"] = str(lines)
-    url = "/debugMessages?" + urllib.parse.urlencode(query)
+def _fetch_page(engine, tag: str, page: int) -> list[dict]:
+    url = "/debugMessages?" + urllib.parse.urlencode({"filter": tag, "offset": str(page)})
     data, status = engine.api.dispatch_hc3("GET", url, None)
     if status != 200:
         raise RuntimeError(f"GET {url} failed (HTTP {status})")
-    messages = (data or {}).get("messages") or []
-    next_last = (data or {}).get("nextLast")
-    if next_last is None and messages:
-        next_last = max(int(m.get("id") or 0) for m in messages)
-    return messages, int(next_last or last)
-
-
-def _print(messages: list[dict]) -> None:
-    for message in messages:
-        stamp = datetime.fromtimestamp(int(message.get("timestamp") or 0)).strftime(
-            "%H:%M:%S"
-        )
-        print(f"[{stamp}][{message.get('type', '')}]: {message.get('message', '')}")
+    return (data or {}).get("messages") or []
 
 
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -70,14 +60,25 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if tag.isdigit():
         tag = f"QUICKAPP{tag}"
     print(f"flua log: tailing {tag} — Ctrl-C to stop")
-    last = 0
+    seen = 0
     first = True
     try:
         while True:
-            lines = args.lines if first else None  # history cap: first page only
+            page = args.lines if (first and args.lines is not None) else (
+                INITIAL_PAGE if first else STREAM_PAGE
+            )
             first = False
-            messages, last = _fetch_page(engine, tag, last, lines)
-            _print(messages)
+            messages = _fetch_page(engine, tag, page)
+            # the response is newest-first; print only the new ids, in
+            # chronological order
+            fresh = [m for m in messages if int(m.get("id") or 0) > seen]
+            for message in reversed(fresh):
+                stamp = datetime.fromtimestamp(int(message.get("timestamp") or 0)).strftime(
+                    "%H:%M:%S"
+                )
+                print(f"[{stamp}][{message.get('type', '')}]: {message.get('message', '')}")
+            if fresh:
+                seen = max(int(m.get("id") or 0) for m in fresh)
             time.sleep(args.interval)
     except KeyboardInterrupt:
         print("flua log: stopped")

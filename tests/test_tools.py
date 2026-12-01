@@ -320,15 +320,13 @@ class _MockHc3(BaseHTTPRequestHandler):
             self._send({"profiles": [{"id": 1, "name": "Admin"}], "activeProfile": 1})
         elif path == "/api/debugMessages":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            last = int(query.get("last", ["0"])[0])
             tag = query.get("filter", [""])[0]
-            out = [
-                m
-                for m in type(self).debug_msgs
-                if m["id"] > last and (not tag or m["tag"] == tag)
-            ]
-            next_last = max([m["id"] for m in out], default=last)
-            self._send({"nextLast": next_last, "messages": out})
+            offset = int(query.get("offset", ["-1"])[0])
+            out = [m for m in type(self).debug_msgs if not tag or m["tag"] == tag]
+            out.sort(key=lambda m: m["id"], reverse=True)  # newest first
+            if offset >= 0:
+                out = out[:offset]
+            self._send({"nextLast": 0, "messages": out})
         elif path == "/api/panels/location":
             self._send([{"id": 1, "name": "Home", "latitude": 57.7, "longitude": 11.97}])
         elif path.startswith("/api/devices/") and len(path.split("/")) == 4:
@@ -1251,14 +1249,26 @@ def test_log_tool_streams_qa_messages(tmp_path, monkeypatch, capsys) -> None:
         parser = argparse.ArgumentParser()
         module = tools._TOOLS["log"]
         module.add_arguments(parser)
-        # stop the stream after the first poll (Ctrl-C equivalent)
-        monkeypatch.setattr(
-            module.time, "sleep", lambda _: (_ for _ in ()).throw(KeyboardInterrupt())
-        )
+        # the stream: a new message arrives between polls; the second poll
+        # is Ctrl-C (the dedupe must print each line exactly once)
+        calls = {"n": 0}
+
+        def _sleep(_interval):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                _MockHc3.debug_msgs.append(
+                    {"id": 4, "timestamp": 1700000003, "type": "DEBUG",
+                     "tag": "QUICKAPP1464", "message": "later line"}
+                )
+            else:
+                raise KeyboardInterrupt()
+
+        monkeypatch.setattr(module.time, "sleep", _sleep)
         assert module.run(parser, parser.parse_args(["1464"])) == 0
         out = capsys.readouterr().out
         assert "QUICKAPP1464" in out  # the header names the resolved tag
-        assert "booted" in out and "boom" in out
+        assert "booted" in out and "boom" in out and "later line" in out
+        assert out.count("booted") == 1  # dedupe: no repeats across polls
         assert "other QA" not in out  # the tag filter stays server-side
     finally:
         server.shutdown()
