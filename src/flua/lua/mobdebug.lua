@@ -2868,6 +2868,9 @@ mobdebug.currentMask = function() return hookmask end
 -- flua patch: whether the debugger is actually attached (connected) —
 -- _FLUA.debuggerAttached() consults this so QAs can detect a debugged run
 mobdebug.attached = function() return isrunning() and server ~= nil end
+-- flua patch: the live hook mask — "lcr" (line hooks: breakpoints/stepping),
+-- "c" (call events only: attached, no breakpoints), nil (hook off)
+mobdebug.mask = function() return hookmask end
 mobdebug.pause = function() state.step_into = true end
 mobdebug.yield = nil -- callback
 mobdebug.output = output

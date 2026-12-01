@@ -214,8 +214,10 @@ offline playground):</p>
   <code>http://127.0.0.1:8090/</code>.</li>
 </ul>
 <p>A debugged run is announced in the log (<code>flua: mobdebug attached (port N)</code>),
-and <code>_FLUA.debuggerAttached()</code> tells the QA itself. The debug hook costs
-speed — with no breakpoints the hook drops to call events only, with
+<code>_FLUA.debuggerAttached()</code> tells the QA itself, and <code>_FLUA.debuggerMask()</code>
+reports the hook's live cost state (<code>"lcr"</code> = breakpoints/stepping active,
+<code>"c"</code> = call events only, <code>nil</code> = no hook). The debug hook costs speed —
+with no breakpoints the hook drops to call events only, with
 breakpoints/stepping it fires per line — so wrap heavy loops in
 <code>_FLUA.debuggerOff()</code> … <code>_FLUA.debuggerOn()</code> (no-ops without a debugger).</p>
 <p>While you step through code, <code>print</code>/<code>self:debug</code> output appears <strong>immediately</strong>
@@ -2433,6 +2435,10 @@ live on <code>_FLUA</code> so your code stays portable:</p>
 <li><code>_FLUA.debuggerAttached()</code> — true while a debugger is connected (the VS
   Code mobdebug extension attaches on F5 run AND debug launches), false
   otherwise — for logging or deciding about <code>debuggerOff</code></li>
+<li><code>_FLUA.debuggerMask()</code> — the debug hook's live cost state: <code>"lcr"</code> (line
+  hooks — breakpoints/stepping active), <code>"c"</code> (call events only — attached,
+  no breakpoints), or <code>nil</code> (no hook: not attached, or inside
+  <code>debuggerOff()</code>)</li>
 <li><code>_FLUA.qa(id)</code> — another QA's QuickApp instance (lupa proxy)</li>
 <li><code>_FLUA.loadFile(path)</code> — load a Lua file and return a chunk bound to this
   QA's environment (<code>fibaro</code>/<code>api</code>/<code>net</code> visible inside): the sanctioned

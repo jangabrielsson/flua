@@ -585,6 +585,17 @@ function _FLUA.debuggerAttached()
     and _FLUA.mobdebug.attached()
 end
 
+-- The debug hook's live cost state: "lcr" (line hooks — breakpoints or
+-- stepping active), "c" (call events only — attached, no breakpoints),
+-- or nil (no hook: not attached, or debuggerOff()). F5 and ^F5 both attach
+-- in VS Code, so this — not the launch mode — is the signal that matters.
+function _FLUA.debuggerMask()
+  if _FLUA.mobdebug and _FLUA.mobdebug.mask then
+    return _FLUA.mobdebug.mask()
+  end
+  return nil
+end
+
 -- Drop/reinstall the debugger's line hook around heavy computations: with
 -- the hook installed, every executed line crosses the Lua boundary, so a
 -- compute-heavy loop runs orders of magnitude slower under the debugger.

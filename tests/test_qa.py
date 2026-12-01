@@ -1188,7 +1188,7 @@ async def test_debugger_toggle_noops_without_debugger(capsys) -> None:
         "_FLUA.debuggerOff()\n"
         "print('OFF-OK')\n"
         "_FLUA.debuggerOn()\n"
-        "print('ON-OK', _FLUA.debuggerAttached())\n"
+        "print('ON-OK', _FLUA.debuggerAttached(), _FLUA.debuggerMask())\n"
         "_FLUA.exit(0)\n"
     )
     engine = LuaEngine()
@@ -1199,7 +1199,7 @@ async def test_debugger_toggle_noops_without_debugger(capsys) -> None:
     finally:
         await engine.stop()
     out = capsys.readouterr().out
-    assert "OFF-OK" in out and "ON-OK false" in out
+    assert "OFF-OK" in out and "ON-OK false nil" in out
 
 
 @pytest.mark.asyncio
