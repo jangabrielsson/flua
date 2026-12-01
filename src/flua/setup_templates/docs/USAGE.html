@@ -216,10 +216,13 @@ offline playground):</p>
 <p>A debugged run is announced in the log (<code>flua: mobdebug attached (port N)</code>),
 <code>_FLUA.debuggerAttached()</code> tells the QA itself, and <code>_FLUA.debuggerMask()</code>
 reports the hook's live cost state (<code>"lcr"</code> = breakpoints/stepping active,
-<code>"c"</code> = call events only, <code>nil</code> = no hook). The debug hook costs speed —
-with no breakpoints the hook drops to call events only, with
-breakpoints/stepping it fires per line — so wrap heavy loops in
-<code>_FLUA.debuggerOff()</code> … <code>_FLUA.debuggerOn()</code> (no-ops without a debugger).</p>
+<code>"c"</code> = the idle count hook — attached, no breakpoints, near-free,
+<code>nil</code> = no hook). The debug hook costs speed only when it must — an
+attached run with no breakpoints polls on a count hook (one hook per 200
+instructions, the channel that still receives mid-run breakpoints), while
+breakpoints/stepping escalate it to per-line — so wrap heavy loops in
+<code>_FLUA.debuggerOff()</code> … <code>_FLUA.debuggerOn()</code> when stepping matters more
+than speed.</p>
 <p>While you step through code, <code>print</code>/<code>self:debug</code> output appears <strong>immediately</strong>
 — logs never queue behind a paused program.</p>
 <p>The flua CLI writes stdout and stderr as UTF-8 on all platforms, including
@@ -2436,9 +2439,9 @@ live on <code>_FLUA</code> so your code stays portable:</p>
   Code mobdebug extension attaches on F5 run AND debug launches), false
   otherwise — for logging or deciding about <code>debuggerOff</code></li>
 <li><code>_FLUA.debuggerMask()</code> — the debug hook's live cost state: <code>"lcr"</code> (line
-  hooks — breakpoints/stepping active), <code>"c"</code> (call events only — attached,
-  no breakpoints), or <code>nil</code> (no hook: not attached, or inside
-  <code>debuggerOff()</code>)</li>
+  hooks — breakpoints/stepping active), <code>"c"</code> (the idle count hook —
+  attached, no breakpoints, near-free), or <code>nil</code> (no hook: not attached, or
+  inside <code>debuggerOff()</code>)</li>
 <li><code>_FLUA.qa(id)</code> — another QA's QuickApp instance (lupa proxy)</li>
 <li><code>_FLUA.loadFile(path)</code> — load a Lua file and return a chunk bound to this
   QA's environment (<code>fibaro</code>/<code>api</code>/<code>net</code> visible inside): the sanctioned

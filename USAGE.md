@@ -209,10 +209,13 @@ offline playground):
 A debugged run is announced in the log (`flua: mobdebug attached (port N)`),
 `_FLUA.debuggerAttached()` tells the QA itself, and `_FLUA.debuggerMask()`
 reports the hook's live cost state (`"lcr"` = breakpoints/stepping active,
-`"c"` = call events only, `nil` = no hook). The debug hook costs speed —
-with no breakpoints the hook drops to call events only, with
-breakpoints/stepping it fires per line — so wrap heavy loops in
-`_FLUA.debuggerOff()` … `_FLUA.debuggerOn()` (no-ops without a debugger).
+`"c"` = the idle count hook — attached, no breakpoints, near-free,
+`nil` = no hook). The debug hook costs speed only when it must — an
+attached run with no breakpoints polls on a count hook (one hook per 200
+instructions, the channel that still receives mid-run breakpoints), while
+breakpoints/stepping escalate it to per-line — so wrap heavy loops in
+`_FLUA.debuggerOff()` … `_FLUA.debuggerOn()` when stepping matters more
+than speed.
 
 While you step through code, `print`/`self:debug` output appears **immediately**
 — logs never queue behind a paused program.
@@ -2502,9 +2505,9 @@ live on `_FLUA` so your code stays portable:
   Code mobdebug extension attaches on F5 run AND debug launches), false
   otherwise — for logging or deciding about `debuggerOff`
 - `_FLUA.debuggerMask()` — the debug hook's live cost state: `"lcr"` (line
-  hooks — breakpoints/stepping active), `"c"` (call events only — attached,
-  no breakpoints), or `nil` (no hook: not attached, or inside
-  `debuggerOff()`)
+  hooks — breakpoints/stepping active), `"c"` (the idle count hook —
+  attached, no breakpoints, near-free), or `nil` (no hook: not attached, or
+  inside `debuggerOff()`)
 - `_FLUA.qa(id)` — another QA's QuickApp instance (lupa proxy)
 - `_FLUA.loadFile(path)` — load a Lua file and return a chunk bound to this
   QA's environment (`fibaro`/`api`/`net` visible inside): the sanctioned

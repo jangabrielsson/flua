@@ -986,17 +986,36 @@ local done  -- flua patch: forward declaration; the hook calls done() to
             -- detach when the debugger connection dies (defined below)
 local debug_hook  -- flua patch: forward declaration for ensure_hookmask
 local hookmask = "lcr"  -- flua patch: the active sethook mask (nil = off)
+local hookcount = 0  -- flua patch: the active sethook count (count-only hook)
+local IDLE_POLL = 200  -- flua patch: idle poll every N instructions
 
 -- flua patch: dynamic hook mask — line hooks only while stepping or when
--- breakpoints exist; a plain attached run uses call events only, so tight
--- loops run at full speed (VS Code F5/^F5 both attach a debug session).
+-- breakpoints exist; an attached-but-idle session uses a COUNT hook (one
+-- hook per N instructions): the cheapest channel that can still receive
+-- mid-run SETB/PAUSE commands, and nearly free for tight loops (VS Code
+-- F5/^F5 both attach a debug session). A mid-run SETB arrives through the
+-- poll and the mask escalates to "lcr" here.
+local function apply_hook(mask, count)
+  debug.sethook(debug_hook, mask, count)
+  hookmask = mask
+  hookcount = count
+end
+
 local function ensure_hookmask(want)
-  want = want
-    or ((state.step_into or state.step_over or next(state.breakpoints) ~= nil)
-        and "lcr" or "c")
-  if want ~= hookmask then
-    debug.sethook(debug_hook, want)
-    hookmask = want
+  if want then
+    if want ~= hookmask or hookcount ~= 0 then
+      apply_hook(want, 0)
+    end
+  else
+    local busy =
+      state.step_into or state.step_over or next(state.breakpoints) ~= nil
+    if busy then
+      if hookmask ~= "lcr" or hookcount ~= 0 then
+        apply_hook("lcr", 0)
+      end
+    elseif hookmask ~= "" or hookcount ~= IDLE_POLL then
+      apply_hook("", IDLE_POLL)
+    end
   end
 end
 
@@ -2869,8 +2888,16 @@ mobdebug.currentMask = function() return hookmask end
 -- _FLUA.debuggerAttached() consults this so QAs can detect a debugged run
 mobdebug.attached = function() return isrunning() and server ~= nil end
 -- flua patch: the live hook mask — "lcr" (line hooks: breakpoints/stepping),
--- "c" (call events only: attached, no breakpoints), nil (hook off)
-mobdebug.mask = function() return hookmask end
+-- "c" (the idle count hook: attached, no breakpoints), nil (hook off)
+mobdebug.mask = function()
+  if hookmask == "lcr" then
+    return "lcr"
+  end
+  if hookmask == "" then
+    return "c"
+  end
+  return nil
+end
 mobdebug.pause = function() state.step_into = true end
 mobdebug.yield = nil -- callback
 mobdebug.output = output
