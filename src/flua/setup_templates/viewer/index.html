@@ -600,11 +600,11 @@ function renderComponent(device, component, row) {
 
   const t = component.type;
   if (t === "label") {
-    // no side label: the text IS the element, like the HC3 — and labels may
-    // carry HTML (<table>, <font color=...>, ...), which renders as-is
-    // carry HTML (<table>, <font color=...>, ...), which renders as-is
+    // no side label: the text IS the element, like the HC3 — and the HC3's
+    // v2 labels render PLAIN TEXT (HTML tags show literally; the rich-text
+    // route is the v1 view, which the viewer does not render yet)
     name.className = "component-label element-label";
-    name.innerHTML = text ?? component.name;
+    name.textContent = text ?? component.name;
     // the HC3's labels carry style.textAlign — mirror it (the label spans
     // the row, so left/center/right moves the text)
     if (component.style && component.style.textAlign) {
