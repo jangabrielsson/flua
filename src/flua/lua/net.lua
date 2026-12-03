@@ -304,10 +304,12 @@ end
 
 -- keepalive pings, off by default like the HC3's ws module (the Sonos
 -- plugin calls enablePing() for exactly that reason): a ping every
--- `seconds` (default 30), and a peer that does not pong within the
--- interval is considered dead — the connection closes and the
--- disconnected event fires. setPingInterval() only stores the interval;
--- enablePing() turns pinging on (with a stored or the default interval).
+-- `seconds` (default 30). Each ping waits for a pong; if none arrives
+-- within the pong timeout (default 5000 ms, setPongTimeout(milliseconds)
+-- to change it), the error event fires with "Pong timeout" — the
+-- connection itself stays open, like the HC3. setPingInterval() and
+-- setPongTimeout() only store; enablePing() turns pinging on (with the
+-- stored or the default values).
 function WsBase:enablePing()
   _PY.ws_enable_ping(self._conn, nil)
 end
@@ -318,6 +320,14 @@ function WsBase:setPingInterval(seconds)
     error("setPingInterval: expected a positive finite number of seconds", 2)
   end
   _PY.ws_set_ping_interval(self._conn, seconds)
+end
+
+function WsBase:setPongTimeout(milliseconds)
+  milliseconds = tonumber(milliseconds)
+  if milliseconds == nil or milliseconds ~= milliseconds or milliseconds == math.huge or milliseconds <= 0 then
+    error("setPongTimeout: expected a positive finite number of milliseconds", 2)
+  end
+  _PY.ws_set_pong_timeout(self._conn, milliseconds)
 end
 
 function WsBase:disablePing()

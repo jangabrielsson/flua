@@ -810,9 +810,44 @@ async def test_websocket_enable_ping_keeps_a_ponging_peer_alive(capsys) -> None:
 
 
 @pytest.mark.asyncio
-async def test_websocket_ping_declares_a_silent_peer_dead(capsys) -> None:
-    # a peer that never pongs is considered dead: the connection closes and
-    # disconnected fires — pings are on the wire but go unanswered
+async def test_websocket_pong_timeout_fires_error_and_stays_open(capsys) -> None:
+    # a peer that never pongs fires the error event with "Pong timeout"
+    # once per ping cycle (interval 0.2 > timeout 0.15) — the connection
+    # itself STAYS OPEN, like the HC3 (websocketpp: no close on pong
+    # timeout, the pong_timeout_handler just fires)
+    server = EchoWsServer(answer_pings=False)
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function()\n"
+        "    ws:setPingInterval(0.2)\n"
+        "    ws:setPongTimeout(150)\n"
+        "    ws:enablePing()\n"
+        "  end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('CLOSED', ws:isOpen())\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 600)\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="ALIVE",
+    )
+    assert "ALIVE true" in out
+    assert out.count("ERROR Pong timeout") >= 2, out
+    assert out.count("CLOSED") == 1, out  # only the final close() — never a dead-check
+    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
+    assert pings >= 3, "expected keepalive pings on the wire"
+
+
+@pytest.mark.asyncio
+async def test_websocket_pong_timeout_default_is_long(capsys) -> None:
+    # the default pong timeout is 5000 ms (websocketpp config::timeout_pong):
+    # a silent peer must NOT fire the error within a sub-second run
     server = EchoWsServer(answer_pings=False)
     out = await _run_qa(
         "setTimeout(function()\n"
@@ -822,26 +857,27 @@ async def test_websocket_ping_declares_a_silent_peer_dead(capsys) -> None:
         "    ws:enablePing()\n"
         "  end)\n"
         "  ws:addEventListener('disconnected', function()\n"
-        "    print('DEAD', ws:isOpen())\n"
-        "    exit(0)\n"
+        "    print('CLOSED', ws:isOpen())\n"
         "  end)\n"
         "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
         f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 700)\n"
         "end, 20)\n",
         capsys=capsys,
-        needle="DEAD",
+        needle="ALIVE",
     )
-    assert "DEAD false" in out
+    assert "ALIVE true" in out
     assert "ERROR" not in out
-    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
-    assert pings >= 1, "expected at least one unanswered keepalive ping on the wire"
 
 
 @pytest.mark.asyncio
-async def test_websocket_disable_ping_stops_the_dead_check(capsys) -> None:
-    # disablePing() turns the keepalive off again: even a silent peer must
-    # NOT be declared dead (at most one ping may race out before the disable
-    # lands in the loop, and that can never trigger the dead check)
+async def test_websocket_disable_ping_stops_the_keepalive(capsys) -> None:
+    # disablePing() turns the keepalive off again: a silent peer fires no
+    # pong timeout (at most one ping may race out before the disable lands
+    # in the loop, and it can never trigger the timeout)
     server = EchoWsServer(answer_pings=False)
     out = await _run_qa(
         "setTimeout(function()\n"

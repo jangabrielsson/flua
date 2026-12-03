@@ -102,12 +102,15 @@ class WsClient:
         self._buffer = b""
         self._message: list[bytes] = []
         # keepalive pings, OFF by default like the HC3 (its ws module needs
-        # an explicit enablePing()); the Sonos plugin calls it for exactly
-        # that reason. A peer that does not pong within the interval is
-        # considered dead.
+        # an explicit enablePing(); the Sonos plugin calls it for exactly
+        # that reason). A ping waits _pong_timeout seconds for a pong; on
+        # timeout the error event fires with "Pong timeout" and the
+        # connection stays open (HC3 parity). The HC3's pong-timeout unit
+        # is milliseconds, default 5000 (websocketpp config::timeout_pong).
         self._ping_interval: float | None = None
         self._ping_default: float = 30.0  # last setPingInterval value (survives disablePing)
         self._ping_enabled = False  # enablePing on / disablePing off (setPingInterval stays out)
+        self._pong_timeout: float = 5.0  # seconds; setPongTimeout(ms) default 5000
         self._ping_thread: threading.Thread | None = None
         # set by enable_ping: a parked (disabled) loop starts a cycle now
         self._ping_wake = threading.Event()
@@ -386,12 +389,12 @@ class WsClient:
     def enable_ping(self, interval: float | None = None) -> bool:
         """Start keepalive pings every ``interval`` seconds — a value set
         earlier with setPingInterval is kept (also across a disablePing),
-        otherwise the default 30. A peer that does not pong within the
-        interval is considered dead: the connection closes and the
-        disconnected event fires. Returns False for a non-positive/
-        non-finite interval."""
+        otherwise the default 30. Each ping waits for a pong; if none
+        arrives within the pong timeout, the error event fires with
+        "Pong timeout" (the connection stays open). Returns False for a
+        non-positive/non-finite interval."""
         if interval is not None:
-            interval = self._validate_ping_interval(interval)
+            interval = self._validate_duration(interval)
             if interval is None:
                 return False
             self._ping_default = interval
@@ -409,22 +412,34 @@ class WsClient:
         """Store the keepalive interval only — pings stay OFF until
         enablePing(). A running loop picks the new value up on its next
         cycle. Returns False for a non-positive/non-finite interval."""
-        interval = self._validate_ping_interval(interval)
+        interval = self._validate_duration(interval)
         if interval is None:
             return False
         self._ping_default = interval
         self._ping_interval = interval
         return True
 
+    def set_pong_timeout(self, milliseconds: float) -> bool:
+        """Store the pong timeout in MILLISECONDS (the HC3/websocketpp
+        unit, default 5000): how long each ping waits for a pong before
+        the error event fires with "Pong timeout". Store-only — the next
+        ping arms with the new value. Returns False for a non-positive/
+        non-finite value."""
+        milliseconds = self._validate_duration(milliseconds)
+        if milliseconds is None:
+            return False
+        self._pong_timeout = milliseconds / 1000.0
+        return True
+
     @staticmethod
-    def _validate_ping_interval(interval: float) -> float | None:
+    def _validate_duration(value: float) -> float | None:
         try:
-            interval = float(interval)
+            value = float(value)
         except (TypeError, ValueError):
             return None
-        if not math.isfinite(interval) or interval <= 0:
+        if not math.isfinite(value) or value <= 0:
             return None
-        return interval
+        return value
 
     def disable_ping(self) -> None:
         self._ping_enabled = False
@@ -451,27 +466,41 @@ class WsClient:
                 self._send_frame(_OP_PING, b"")
             except (OSError, WsError):
                 return
-            deadline = time.monotonic() + interval
+            # each ping arms a fresh pong window, websocketpp-style: the
+            # next ping cancels/re-arms the previous one, so the window
+            # can only expire between pings — and the expiry fires the
+            # error event, never a close (the connection stays open)
+            now = time.monotonic()
+            deadline_next = now + interval
+            deadline_pong = now + self._pong_timeout
+            pong_timed_out = False
             while True:
                 if self._stop.is_set():
-                    return  # closed mid-interval — no dead check
+                    return  # closed mid-interval
                 if not self._ping_interval:
-                    break  # disabled mid-interval — no dead check, park again
-                remaining = deadline - time.monotonic()
+                    break  # disabled mid-interval — park again
+                now = time.monotonic()
+                # the window check runs every tick, the final one included
+                # (the sampling tick must not swallow a deadline that falls
+                # just inside the interval)
+                if (
+                    not pong_timed_out
+                    and not self._pong_event.is_set()
+                    and now >= deadline_pong
+                ):
+                    pong_timed_out = True
+                    self._trace_line("ping: no pong within the pong timeout — Pong timeout")
+                    self._on_event("error", "Pong timeout")
+                remaining = deadline_next - now
                 if remaining <= 0:
                     break
                 # bounded sleep that close() interrupts; pongs never wake
                 # this — they only set _pong_event (liveness, checked at
-                # the deadline), so the ping rate is the interval, never
-                # the RTT
+                # the window deadline), so the ping rate is the interval,
+                # never the RTT
                 self._stop.wait(min(remaining, 0.05))
             if not self._ping_interval or self._stop.is_set():
                 continue  # disabled/closed mid-interval
-            if not self._pong_event.is_set():
-                self._trace_line("ping: no pong within the interval — connection dead")
-                self._emit_disconnected("no pong received — connection considered dead")
-                self.close()
-                return
 
     def close(self) -> None:
         self._stop.set()
@@ -626,6 +655,13 @@ class WebSocketPool:
         if entry is None or entry.get("client") is None:
             return False
         return entry["client"].set_ping_interval(interval)
+
+    def set_pong_timeout(self, conn: int, milliseconds: float) -> bool:
+        """net.WebSocketClient:setPongTimeout(milliseconds) — store only."""
+        entry = self._entry(conn)
+        if entry is None or entry.get("client") is None:
+            return False
+        return entry["client"].set_pong_timeout(milliseconds)
 
     def disable_ping(self, conn: int) -> bool:
         entry = self._entry(conn)
