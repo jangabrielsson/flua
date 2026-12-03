@@ -91,12 +91,16 @@ the HC3 (flua asserts the same).</li>
 
 <h3>Let the QA test itself</h3>
 
-<p>Two lines turn a QA into its own regression test:</p>
+<p>Two lines turn a QA into its own regression test — and the assertions
+can travel to the controller: ship the library as a QA file and on the
+real HC3 every assertion becomes a no-op, so the same file uploads
+unchanged:</p>
 
 <pre>
+--%%file:$flua-test.lua,flua_test   -- ships the assertions library in the .fqa
 local t = require("flua-test").new()
 t:expect(fibaro.getValue(1, "sunsetHour") ~= "", "sunset hour present")
-t:finish()                            -- exit 0 on pass, 1 on fail
+t:finish()                            -- exit 0 on pass, 1 on fail (HC3: no-op)
 </pre>
 
 <p>The exit code is the verdict — <code>flua test</code> runs your
