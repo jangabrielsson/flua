@@ -1,0 +1,154 @@
+<h2>Best practices — calm QuickApp development with flua</h2>
+
+<p>The posts so far covered the machinery. This one is the habits — the
+defaults and one-liners that make the write→run→fail→fix loop calm instead
+of stressful. Everything below is live in flua today; every snippet runs
+as-is.</p>
+
+<h3>Let flua complain</h3>
+
+<p>The real HC3 is polite about problems — failed <code>api.*</code> calls
+pass silently unless your code checks the status code. flua can be ruder,
+and you want it to be:</p>
+
+<pre>
+--%%warn:true              -- log api error codes (status channel)
+--%%debug:api=true         -- log every api.* call (method, url, status)
+--%%debug:refreshState=true -- log every refreshStates event
+--%%debug:http=true        -- log every net.HTTPClient request
+</pre>
+
+<p><code>--%%warn:true</code> is the important one: a
+<code>WARNING</code> line whenever an api call returns something other
+than 2xx — the typo'd endpoint or wrong id that would otherwise fail
+silently for days. The <code>--%%debug</code> channels trace the traffic
+when you need to <i>see</i> it. And make
+<code>flua --check yourfile.lua</code> a save-habit: syntax, unknown
+directives and deprecated APIs, before a single line runs.</p>
+
+<h3>Put the scenario in the file</h3>
+
+<p>The single biggest practice: <b>everything that defines a run lives in
+the QA's header</b>, so F5 in VS Code and the terminal run are the same
+run — and the scenario travels with the file when you share it:</p>
+
+<pre>
+--%%time:start=2026/10/4 18:30:00   -- pin the virtual date
+--%%speed:60                        -- or --%%instant:true for timers
+--%%maxhours:1                      -- the safety leash
+--%%db:house.json                   -- seed the house (see below)
+--%%mode:offline                    -- never surprise-upload
+</pre>
+
+<p>A terminal flag overrides a directive, so the same file pins the
+defaults <i>and</i> stays flexible for one-off experiments
+(<code>flua --start '2026/10/5 08:00:00' qa.lua</code>).</p>
+
+<h3>Build a house map</h3>
+
+<p>QAs talk to other devices. Give them a house to talk to:</p>
+
+<pre>
+flua --tool createDB --full -o house.json   # the real house: devices, rooms, globals, scenes, alarms
+</pre>
+
+<p>Add one line — <code>"emulate": "all"</code> — to that file, and flua
+instantiates a behaving simulated device behind every physical device,
+pinned to its real id, its type resolved through the catalog (a Fibaro
+model like <code>com.fibaro.FGMS001</code> becomes its
+<code>motionSensor</code> template automatically). Then
+<code>fibaro.call(45, "turnOn")</code> in your QA drives the emulated
+lamp at id 45 — same code, same ids as the real house. For the devices
+that don't exist yet, or test rigs:</p>
+
+<pre>
+local temp = _FLUA.loadSimDevice("temperatureSensor", {"deviceId:77", "name:Test temp"})
+fibaro.call(temp, "setValue", 21.5, "C")
+</pre>
+
+<p>And a QA you downloaded (<code>--tool downloadQA</code>) carries
+<code>--%%deviceId</code> in its header — run the downloaded file and it
+<i>is</i> that device, with its real code.</p>
+
+<h3>Write portable QAs</h3>
+
+<p>The file you develop in flua should upload unchanged. Three rules make
+that true:</p>
+
+<ul>
+<li><b>Directives over <code>_FLUA</code> calls.</b>
+<code>--%%keep-alive:true</code> works offline and online and is a plain
+comment on the real HC3; <code>_FLUA.keepAlive()</code> crashes there.
+Prefer the directive spelling for anything flua-specific.</li>
+<li><b>Guard the runtime calls you do need.</b>
+<code>if _FLUA then _FLUA.debuggerOff() end</code> — the pattern for
+every <code>_FLUA.*</code> that isn't optional.</li>
+<li><b>Remember the parentheses rule.</b> <code>class "A"</code> has no
+parent; if you write parentheses they must carry the parent —
+<code>class "A"(Parent)</code>. <code>class "A"()</code> is an error on
+the HC3 (flua asserts the same).</li>
+</ul>
+
+<h3>Let the QA test itself</h3>
+
+<p>Two lines turn a QA into its own regression test:</p>
+
+<pre>
+local t = require("flua-test").new()
+t:expect(fibaro.getValue(1, "sunsetHour") ~= "", "sunset hour present")
+t:finish()                            -- exit 0 on pass, 1 on fail
+</pre>
+
+<p>The exit code is the verdict — <code>flua test</code> runs your
+<code>*_test.lua</code> files and reports
+<code>PASS</code>/<code>FAIL</code>/<code>TIME</code> in one line, and
+<code>--strict-tests:true</code> makes even unhandled callback errors fail
+the run. Write the test while the intent is fresh — it outlives the
+debugging session.</p>
+
+<h3>Debug like it's cheap</h3>
+
+<ul>
+<li><b>The run tells you when the debugger is on.</b>
+<code>flua: mobdebug attached (port …)</code> prints at startup, and
+<code>_FLUA.debuggerAttached()</code>/<code>_FLUA.debuggerMask()</code>
+answer in code. An attached session with no breakpoints is nearly free;
+breakpoints/stepping slow tight loops — wrap them:
+<code>_FLUA.debuggerOff()</code> … <code>_FLUA.debuggerOn()</code>.</li>
+<li><b>Breakpoints pause the clock.</b> A breakpoint never races a timer —
+virtual time stands still while you inspect, so the bug is exactly where
+you left it.</li>
+<li><b>Watch the controller, not just the sim.</b> After
+<code>--tool uploadQA</code>, <code>flua --tool log &lt;id&gt;</code>
+tails that QA's debug messages from the HC3 — the whole current buffer
+first (nothing lost between commands), then a live stream.</li>
+<li><b>Ask the doctor.</b> When something breaks, <code>flua doctor</code>
+is the first command — and its output is the block to paste when asking
+for help.</li>
+</ul>
+
+<h3>Mock the world, then replay it</h3>
+
+<p>Integrations don't need their real services while you develop —
+flua ships mock servers in Lua:</p>
+
+<pre>
+local http = net.HTTPServer()
+http:listen(0, function(req)
+  return { status = 200, body = "ok" }  -- your API's stand-in
+end)
+</pre>
+
+<p>And for the house's own behavior: <code>flua record -o house.json</code>
+captures a real session (devices <i>and</i> their refreshStates events),
+and <code>--replay house.json</code> plays it back into the sim — your QA
+is regression-tested against what actually happened at home, not what you
+hoped would happen.</p>
+
+<p>That's the loop, calm: warn loudly, pin the scenario, map the house,
+write portably, test early, debug cheaply, mock and replay. The rest is
+just QuickApps.</p>
+
+<p><small>flua: https://github.com/jangabrielsson/flua · the uiView field
+guide: <a href="/docs/forum/38-uiview-format.html">post 38</a> · the
+tutorial: <a href="/docs/tutorial">docs/tutorial</a></small></p>

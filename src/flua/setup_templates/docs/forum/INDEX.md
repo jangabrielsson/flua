@@ -101,6 +101,7 @@ posted = published (fill in the forum link and date).
 
 | File | Title | Covers | Status |
 |------|-------|--------|--------|
+| best-practices.html | Best practices — calm QuickApp development with flua | the human habits: --%%warn/debug channels, the scenario in the file, the house map (createDB --full + emulate), portable QAs (directives over _FLUA), flua-test self-tests, debugger habits (--tool log, doctor), net.*Server mocks + record/replay | ready |
 | promotion.html | Developing QuickApps with AI agents — and a tool that makes it fast | the agent pitch: domain knowledge via skills/AGENTS.md + the code→verify loop with flua | posted 2026-11-08 https://forum.fibaro.com/topic/80435-developing-quickapps-with-aiagents/ |
 | whats-new-0138-0173.html | What's new in flua — 0.1.138 through 0.1.173 | the human changelog: the QA builder and recipe library, the sim as a test bench, readonly safety modes, the agent environment (caps, feedback, test, luacheck), HC3 fidelity (schemas, X-Fibaro-Version, web-import), WebSocket server push | ready |
 | whats-new-0184-0209.html | What's new in flua — 0.1.184 through 0.1.209 | the human changelog: the simulated house (`--%%deviceId`, `"emulate"`, base-type fallback, `createDB --full`), the native alarm system (partitions, `tryArm`, correct home-state events), the debugger count hook + observability, VS Code hub fixes, `--tool log`, portable `--%%keep-alive` | ready |
