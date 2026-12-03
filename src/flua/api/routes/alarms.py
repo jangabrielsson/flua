@@ -112,6 +112,13 @@ def partition_create(state: SimState, req: ApiRequest) -> tuple[Any, int]:
     name = body.get("name")
     if not name:
         return None, 400  # NewPartitionDto requires a name
+    devices = body.get("devices")
+    if devices is not None and not isinstance(devices, list):
+        return None, 400  # the DTO's devices is an array of ids
+    try:
+        device_ids = [int(d) for d in (devices or [])]
+    except (TypeError, ValueError):
+        return None, 400
     partition_id = state.next_partition_id()
     state.alarms[partition_id] = {
         "id": partition_id,
@@ -120,7 +127,7 @@ def partition_create(state: SimState, req: ApiRequest) -> tuple[Any, int]:
         "breached": False,
         "armDelay": int(body.get("armDelay") or 0),
         "breachDelay": int(body.get("breachDelay") or 0),
-        "devices": [int(d) for d in (body.get("devices") or [])],
+        "devices": device_ids,
     }
     state.record_alarm_event(
         "AlarmPartitionModifiedEvent", {"partitionId": partition_id}, _now(req)
@@ -142,7 +149,13 @@ def partition_update(state: SimState, req: ApiRequest) -> tuple[Any, int]:
         if key in body:
             partition[key] = int(body[key] or 0)
     if "devices" in body:
-        partition["devices"] = [int(d) for d in (body["devices"] or [])]
+        devices = body["devices"]
+        if not isinstance(devices, list):
+            return None, 400  # the DTO's devices is an array of ids
+        try:
+            partition["devices"] = [int(d) for d in devices]
+        except (TypeError, ValueError):
+            return None, 400
         state.recompute_partition_breach(int(partition["id"]), _now(req))
     state.record_alarm_event(
         "AlarmPartitionModifiedEvent", {"partitionId": int(partition["id"])}, _now(req)

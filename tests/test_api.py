@@ -1568,6 +1568,21 @@ def test_alarm_home_state_events_follow_transitions(api: Api) -> None:
     assert all(e[1]["type"] != "HomeArmStateChangedEvent" for e in api.state.events)
 
 
+def test_alarm_partition_rejects_non_list_devices(api: Api) -> None:
+    # a Lua off-by-one (devices[0] = id) JSON-encodes as an OBJECT — the
+    # DTO's devices is an array of ids, so reject it instead of silently
+    # misreading the keys
+    data, status = api.dispatch(
+        "POST", "/alarms/v1/partitions", {"name": "P", "devices": {"0": 5000}}
+    )
+    assert status == 400
+    created, status = api.dispatch("POST", "/alarms/v1/partitions", {"name": "Q"})
+    assert status == 201
+    assert api.dispatch(
+        "PUT", f"/alarms/v1/partitions/{created['id']}", {"devices": {"0": 5000}}
+    ) == (None, 400)
+
+
 def test_alarm_partition_delete_keeps_qa_owned(api: Api) -> None:
     data, _ = api.dispatch("POST", "/alarms/v1/partitions", {"name": "P"})
     assert api.dispatch("DELETE", f"/alarms/v1/partitions/{data['id']}") == (None, 204)
