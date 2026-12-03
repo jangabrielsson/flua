@@ -302,6 +302,28 @@ function WsBase:close()
   _PY.ws_close(self._conn)
 end
 
+-- keepalive pings, off by default like the HC3's ws module (the Sonos
+-- plugin calls enablePing() for exactly that reason): a ping every
+-- `seconds` (default 30), and a peer that does not pong within the
+-- interval is considered dead — the connection closes and the
+-- disconnected event fires. setPingInterval() only stores the interval;
+-- enablePing() turns pinging on (with a stored or the default interval).
+function WsBase:enablePing()
+  _PY.ws_enable_ping(self._conn, nil)
+end
+
+function WsBase:setPingInterval(seconds)
+  seconds = tonumber(seconds)
+  if seconds == nil or seconds ~= seconds or seconds == math.huge or seconds <= 0 then
+    error("setPingInterval: expected a positive finite number of seconds", 2)
+  end
+  _PY.ws_set_ping_interval(self._conn, seconds)
+end
+
+function WsBase:disablePing()
+  _PY.ws_disable_ping(self._conn)
+end
+
 local function newWsClient(options)
   local timeout = options and options.timeout or 10000  -- ms (docs example)
   local client = setmetatable({ _listeners = {} }, WsBase)

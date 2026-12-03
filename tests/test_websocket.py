@@ -18,6 +18,7 @@ import pytest
 pytest.importorskip("lupa")
 
 from flua.engine import LuaEngine
+from flua.websocket import WsClient
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -81,12 +82,14 @@ class EchoWsServer:
         initial_frame: bytes | None = None,
         handshake_delay: float = 0.0,
         close_after: float | None = None,
+        answer_pings: bool = True,
     ) -> None:
         self.seen_requests: list[bytes] = []  # raw handshakes (for assertions)
         self.seen_frames: list[tuple[int, bytes]] = []  # frames from the client
         self.initial_frame = initial_frame  # sent with the 101 response (one segment)
         self.handshake_delay = handshake_delay  # slow 101 (close-before-connected)
         self.close_after = close_after  # server-initiated close, N seconds in
+        self.answer_pings = answer_pings  # False: a peer that stays silent (dead-peer tests)
         self.server_errors: list[str] = []  # _handle exceptions (failure diagnostics)
         self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -154,7 +157,7 @@ class EchoWsServer:
                     if opcode == 0x8:  # close
                         conn.sendall(_server_frame(0x8, payload))
                         return
-                    if opcode == 0x9:  # ping -> pong
+                    if opcode == 0x9 and self.answer_pings:  # ping -> pong
                         conn.sendall(_server_frame(0xA, payload))
                     elif opcode in (0x1, 0x2):
                         conn.sendall(_server_frame(opcode, payload))
@@ -770,3 +773,187 @@ def test_ws_probe_tool_handshake_failure() -> None:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     assert tools.run_tool("ws", [f"ws://127.0.0.1:{port}/", "--wait", "0"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_websocket_enable_ping_keeps_a_ponging_peer_alive(capsys) -> None:
+    # enablePing()/setPingInterval(): pings every N seconds; the server's
+    # pongs keep the connection open — no disconnected, pings observed on
+    # the wire (off-by-default: without enablePing the test would be inert)
+    server = EchoWsServer()
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function()\n"
+        "    ws:setPingInterval(0.2)\n"
+        "    ws:enablePing()\n"
+        "  end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('CLOSED', ws:isOpen())\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 700)\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="ALIVE",
+    )
+    # ALIVE true at 700ms proves the ping loop never declared the peer
+    # dead; the disconnected event afterwards is just the clean close()
+    assert "ALIVE true" in out
+    assert "ERROR" not in out
+    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
+    assert pings >= 2, f"expected keepalive pings on the wire, saw {pings}"
+
+
+@pytest.mark.asyncio
+async def test_websocket_ping_declares_a_silent_peer_dead(capsys) -> None:
+    # a peer that never pongs is considered dead: the connection closes and
+    # disconnected fires — pings are on the wire but go unanswered
+    server = EchoWsServer(answer_pings=False)
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function()\n"
+        "    ws:setPingInterval(0.2)\n"
+        "    ws:enablePing()\n"
+        "  end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('DEAD', ws:isOpen())\n"
+        "    exit(0)\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="DEAD",
+    )
+    assert "DEAD false" in out
+    assert "ERROR" not in out
+    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
+    assert pings >= 1, "expected at least one unanswered keepalive ping on the wire"
+
+
+@pytest.mark.asyncio
+async def test_websocket_disable_ping_stops_the_dead_check(capsys) -> None:
+    # disablePing() turns the keepalive off again: even a silent peer must
+    # NOT be declared dead (at most one ping may race out before the disable
+    # lands in the loop, and that can never trigger the dead check)
+    server = EchoWsServer(answer_pings=False)
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function()\n"
+        "    ws:setPingInterval(0.15)\n"
+        "    ws:enablePing()\n"
+        "    ws:disablePing()\n"
+        "  end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('CLOSED', ws:isOpen())\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 600)\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="ALIVE",
+    )
+    assert "ALIVE true" in out
+    assert "ERROR" not in out
+    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
+    assert pings <= 1, f"expected the disable to stop pings, saw {pings}"
+
+
+@pytest.mark.asyncio
+async def test_websocket_set_ping_interval_alone_does_not_enable_ping(capsys) -> None:
+    # setPingInterval stores only: without enablePing() no ping may go out
+    # and a silent peer must stay connected (keepalive is opt-in)
+    server = EchoWsServer(answer_pings=False)
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function()\n"
+        "    ws:setPingInterval(0.15)\n"
+        "  end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('CLOSED', ws:isOpen())\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 600)\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="ALIVE",
+    )
+    assert "ALIVE true" in out
+    assert "ERROR" not in out
+    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
+    assert pings == 0, f"setPingInterval alone must not ping, saw {pings}"
+
+
+@pytest.mark.asyncio
+async def test_websocket_enable_ping_after_disable_resumes_pinging(capsys) -> None:
+    # disablePing() parks the keepalive; enablePing() later resumes it —
+    # the loop must not die with the disable (pings resume on the wire)
+    server = EchoWsServer()
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function()\n"
+        "    ws:setPingInterval(0.2)\n"
+        "    ws:enablePing()\n"
+        "    setTimeout(function() ws:disablePing() end, 150)\n"
+        "    setTimeout(function() ws:enablePing() end, 400)\n"
+        "  end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('CLOSED', ws:isOpen())\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 1300)\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="ALIVE",
+    )
+    assert "ALIVE true" in out
+    assert "ERROR" not in out
+    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
+    assert pings >= 4, f"expected pings to resume after re-enable, saw {pings}"
+
+
+def test_ping_loop_park_does_not_hot_spin() -> None:
+    # a stale _ping_wake (any prior enablePing) must NOT turn the parked
+    # (disabled) loop into a busy-spin: every park iteration blocks in
+    # wait() — pinned by counting the wake calls. ~4/s proves blocking;
+    # the buggy clear-less wait returns instantly and would count millions.
+    # (a subclass, not an instance monkeypatch: Event has __slots__ on
+    # CPython <=3.12, so attribute assignment would raise there)
+    calls: list[float] = []
+
+    class CountingEvent(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            calls.append(timeout)
+            return super().wait(timeout)
+
+    client = WsClient("ws://127.0.0.1:1/", 10.0, lambda *a: None)
+    client._ping_wake = CountingEvent()
+    client._ping_wake.set()  # the stale wake a prior enablePing() leaves behind
+    thread = threading.Thread(target=client._ping_loop, daemon=True)
+    thread.start()
+    time.sleep(0.35)
+    client._stop.set()
+    thread.join(timeout=1.0)
+    assert not thread.is_alive(), "parked ping loop did not exit on close()"
+    assert 2 <= len(calls) <= 8, f"parked loop woke {len(calls)} times in 0.35s — hot spin?"

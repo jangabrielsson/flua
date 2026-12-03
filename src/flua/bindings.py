@@ -585,6 +585,9 @@ def install_bindings(engine: "LuaEngine") -> None:
     py["ws_new"] = engine.qa_websockets.new_slot
     py["ws_is_open"] = engine.qa_websockets.is_open
     py["ws_close"] = engine.qa_websockets.close
+    py["ws_enable_ping"] = engine.qa_websockets.enable_ping
+    py["ws_set_ping_interval"] = engine.qa_websockets.set_ping_interval
+    py["ws_disable_ping"] = engine.qa_websockets.disable_ping
     # mqtt.* client: the constructor claims a connection slot synchronously
     # (no I/O); ops ride the pump, events come back as mqttEvent messages.
     py["mqtt_new"] = engine.qa_mqtt.new_slot

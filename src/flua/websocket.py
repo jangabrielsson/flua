@@ -17,12 +17,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import math
 import os
 import re
 import socket
 import ssl
 import struct
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
@@ -99,6 +101,20 @@ class WsClient:
         self._write_lock = threading.Lock()
         self._buffer = b""
         self._message: list[bytes] = []
+        # keepalive pings, OFF by default like the HC3 (its ws module needs
+        # an explicit enablePing()); the Sonos plugin calls it for exactly
+        # that reason. A peer that does not pong within the interval is
+        # considered dead.
+        self._ping_interval: float | None = None
+        self._ping_default: float = 30.0  # last setPingInterval value (survives disablePing)
+        self._ping_enabled = False  # enablePing on / disablePing off (setPingInterval stays out)
+        self._ping_thread: threading.Thread | None = None
+        # set by enable_ping: a parked (disabled) loop starts a cycle now
+        self._ping_wake = threading.Event()
+        # liveness flag: set by any pong, checked only at the interval deadline
+        self._pong_event = threading.Event()
+        # the disconnected event fires exactly once, across all threads
+        self._emit_lock = threading.Lock()
 
     # -- connect / handshake ---------------------------------------------------
 
@@ -258,7 +274,7 @@ class WsClient:
                 except (OSError, WsError):
                     pass  # socket gone (close raced the echo) — best effort
             elif opcode == _OP_PONG:
-                pass
+                self._pong_event.set()
             elif opcode == _OP_CLOSE:
                 code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else None
                 reason = payload[2:].decode("utf-8", errors="replace") if len(payload) > 2 else ""
@@ -365,6 +381,98 @@ class WsClient:
             raise WsError("socket not open")
         self._send_frame(_OP_BINARY, data)
 
+    # -- keepalive pings (enablePing/setPingInterval/disablePing) --------------
+
+    def enable_ping(self, interval: float | None = None) -> bool:
+        """Start keepalive pings every ``interval`` seconds — a value set
+        earlier with setPingInterval is kept (also across a disablePing),
+        otherwise the default 30. A peer that does not pong within the
+        interval is considered dead: the connection closes and the
+        disconnected event fires. Returns False for a non-positive/
+        non-finite interval."""
+        if interval is not None:
+            interval = self._validate_ping_interval(interval)
+            if interval is None:
+                return False
+            self._ping_default = interval
+        self._ping_interval = self._ping_default
+        self._ping_enabled = True
+        self._ping_wake.set()  # a parked (disabled) loop starts a cycle now
+        if self._ping_thread is None or not self._ping_thread.is_alive():
+            self._ping_thread = threading.Thread(
+                target=self._ping_loop, name=f"flua-ws-ping-{self._host}", daemon=True
+            )
+            self._ping_thread.start()
+        return True
+
+    def set_ping_interval(self, interval: float) -> bool:
+        """Store the keepalive interval only — pings stay OFF until
+        enablePing(). A running loop picks the new value up on its next
+        cycle. Returns False for a non-positive/non-finite interval."""
+        interval = self._validate_ping_interval(interval)
+        if interval is None:
+            return False
+        self._ping_default = interval
+        self._ping_interval = interval
+        return True
+
+    @staticmethod
+    def _validate_ping_interval(interval: float) -> float | None:
+        try:
+            interval = float(interval)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(interval) or interval <= 0:
+            return None
+        return interval
+
+    def disable_ping(self) -> None:
+        self._ping_enabled = False
+        self._ping_interval = None
+
+    def _ping_loop(self) -> None:
+        while not self._stop.is_set():
+            interval = self._ping_interval
+            if not interval or not self._ping_enabled:
+                # disabled: park until enable_ping() wakes us (or close).
+                # clear-then-recheck-then-wait: an enablePing() landing in
+                # any of these windows still wakes us (the event is set
+                # again), and the cleared event makes wait() actually
+                # BLOCK — a stale set flag would hot-spin here
+                self._ping_wake.clear()
+                if self._ping_interval and self._ping_enabled:
+                    continue
+                self._ping_wake.wait(0.1)
+                continue
+            self._pong_event.clear()
+            if not self.is_open():
+                return
+            try:
+                self._send_frame(_OP_PING, b"")
+            except (OSError, WsError):
+                return
+            deadline = time.monotonic() + interval
+            while True:
+                if self._stop.is_set():
+                    return  # closed mid-interval — no dead check
+                if not self._ping_interval:
+                    break  # disabled mid-interval — no dead check, park again
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                # bounded sleep that close() interrupts; pongs never wake
+                # this — they only set _pong_event (liveness, checked at
+                # the deadline), so the ping rate is the interval, never
+                # the RTT
+                self._stop.wait(min(remaining, 0.05))
+            if not self._ping_interval or self._stop.is_set():
+                continue  # disabled/closed mid-interval
+            if not self._pong_event.is_set():
+                self._trace_line("ping: no pong within the interval — connection dead")
+                self._emit_disconnected("no pong received — connection considered dead")
+                self.close()
+                return
+
     def close(self) -> None:
         self._stop.set()
         sock, self._sock = self._sock, None
@@ -394,9 +502,11 @@ class WsClient:
 
     def _emit_disconnected(self, detail: Any) -> None:
         self._trace_line(f"disconnected: {detail}")
-        if not self._disconnected_emitted:
+        with self._emit_lock:
+            if self._disconnected_emitted:
+                return
             self._disconnected_emitted = True
-            self._on_event("disconnected", detail)
+        self._on_event("disconnected", detail)
 
 
 class WebSocketPool:
@@ -502,6 +612,27 @@ class WebSocketPool:
         entry = self._entry(conn)
         client = entry["client"] if entry else None
         return client is not None and client.is_open()
+
+    def enable_ping(self, conn: int, interval: float | None = None) -> bool:
+        """net.WebSocketClient:enablePing()."""
+        entry = self._entry(conn)
+        if entry is None or entry.get("client") is None:
+            return False
+        return entry["client"].enable_ping(interval)
+
+    def set_ping_interval(self, conn: int, interval: float) -> bool:
+        """net.WebSocketClient:setPingInterval(seconds) — store only."""
+        entry = self._entry(conn)
+        if entry is None or entry.get("client") is None:
+            return False
+        return entry["client"].set_ping_interval(interval)
+
+    def disable_ping(self, conn: int) -> bool:
+        entry = self._entry(conn)
+        if entry is None or entry.get("client") is None:
+            return False
+        entry["client"].disable_ping()
+        return True
 
     def close(self, conn: int) -> bool:
         entry = self._entry(conn)
