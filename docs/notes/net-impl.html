@@ -1,0 +1,160 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Note: what the HC3's net.* modules are built from (LuaEnvironment field guide)</title>
+<style>
+  body { font-family: var(--vscode-font-family, -apple-system, "Segoe UI", system-ui, sans-serif);
+         max-width: 52rem; margin: 2rem auto; padding: 0 1rem;
+         background: var(--vscode-editor-background, #fff);
+         color: var(--vscode-editor-foreground, #1c2b3a);
+         line-height: 1.55; }
+  h1, h2, h3, h4 { color: var(--vscode-textLink-foreground, #003a70); font-weight: 600; }
+  h2 { border-bottom: 1px solid var(--vscode-panel-border, #dce6ee);
+       padding-bottom: .3rem; margin-top: 2rem; }
+  code { font-family: var(--vscode-editor-font-family, ui-monospace,
+               SFMono-Regular, Menlo, monospace);
+         background: var(--vscode-textCodeBlock-background, #f2f4f6);
+         padding: .15em .35em; border-radius: 4px; font-size: 90%; }
+  pre { background: var(--vscode-textCodeBlock-background, #f2f4f6);
+        padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; max-width: 100%; }
+  th, td { border: 1px solid var(--vscode-panel-border, #dce6ee);
+           padding: .35rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--vscode-textCodeBlock-background, #f2f4f6); }
+  a { color: var(--vscode-textLink-foreground, #0a6cff); text-decoration: none; }
+  blockquote { border-left: 3px solid var(--vscode-panel-border, #dce6ee);
+               margin: 1rem 0; padding: .1rem 1rem;
+               color: var(--vscode-descriptionForeground, #5b6b7a); }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>
+<h1 id="note-what-the-hc3s-net-modules-are-built-from-luaenvironment-field-guide">Note: what the HC3's net.* modules are built from (LuaEnvironment field guide)</h1>
+<p>Status: reverse-engineered 2026-12-03 from the 5.221.21 <code>LuaEnvironment</code> binary
+(aarch64 ELF, stripped) in the local rootfs. Method: string table + typeinfo +
+relocation analysis, source comparison against websocketpp 0.8.2 and avhttp
+v2.9.9, and the shipped plugin sources (<code>com.fibaro.sonosSystem</code>, <code>denonHeos</code>,
+<code>nuvoPlayer</code>, …) as ground truth for the Lua-facing API. No live HC3 involved.</p>
+<p>Everything below shares one <code>boost::asio</code> io_context. Fibaro's own layer is a
+thin session framework (<code>ITCPSession</code> / <code>BaseTCPSession</code> / <code>TCPSession</code> /
+<code>TCPSecureSession</code>) plus per-module wrappers; the third-party libraries do the
+protocol work.</p>
+<h2 id="nethttpclient--avhttp-299">net.HTTPClient — avhttp 2.9.9</h2>
+<ul>
+<li>Library: <strong>avhttp 2.9.9</strong> (avplayer/avhttp, Boost.Asio async HTTP client).
+  The binary carries the literal version string <code>avhttp/2.9.9</code> and the build
+  paths <code>…/usr/include/avhttp/impl/http_stream.ipp</code>.</li>
+<li>Transport: <code>avhttp::detail::variant_stream&lt;tcp_socket, ssl_stream&gt;</code> — plain
+  TCP or TLS; Fibaro's <code>HTTPClient</code> / <code>HTTPClient::Request</code> rides on
+  <code>avhttp::http_stream</code> (<code>HTTPClient::handleOpen</code> is the async read handler).</li>
+<li>Features visible in the strings: chunked transfer decoding
+  (<code>handle_chunked_size</code>, <code>handle_skip_crlf</code>), redirects + the full status
+  phrase table, <strong>SOCKS4/5 proxies</strong> (<code>handle_socks_process</code>, "SOCKS
+  unsupported version", "SOCKS username required", …), and TLS options straight
+  from avhttp's ssl_stream: <code>use_certificate</code> / <code>add_certificate_authority</code>
+  (client certs + CA) and <code>checkCertificate</code> — <strong>off by default</strong>, avhttp's own
+  warning "Allowed to use unauthorized SSL certificates !" pins it.</li>
+<li>Streaming: Fibaro special-cases two content types — <code>text/event-stream</code>
+  (SSE: line-delimited events) and <code>multipart/x-mixed-replace</code>
+  (<code>boundary=</code> parsing, MJPEG-style) — on avhttp's three read modes
+  (<code>transfer_all</code>, <code>transfer_at_least</code>, <code>read_until_delim_string</code>).</li>
+<li>Fibaro adds an <code>X-Fibaro-Version</code> header.</li>
+</ul>
+<h2 id="netwebsocketclient--websocketpp-082--a-fibaro-keepalive-wrapper">net.WebSocketClient — websocketpp 0.8.2 + a Fibaro keepalive wrapper</h2>
+<ul>
+<li>Library: <strong>websocketpp 0.8.2</strong> (zaphoyd/websocketpp; hybi13 processor, asio
+  transport). Exact string matches against connection_impl.hpp: "connection::ping
+  called from invalid state", "Warning: a pong_timeout_handler is set but the
+  transport in use does not support timeouts.", "Pong timeout", "pong_timeout
+  error: ".</li>
+<li>Lua surface (complete, from the method-name block): <code>isOpen</code>, <code>registerEvent</code>,
+  <code>send</code>, <code>sendBinary</code>, <code>close</code>, <code>setPingInterval</code>, <code>setPongTimeout</code>,
+  <code>enablePing</code>, <code>disablePing</code>, <code>setServerCACert</code>. Events: <code>connected</code>,
+  <code>disconnected</code>, <code>error</code>, <code>dataReceived</code> (the Sonos plugin registers exactly
+  these). Method names double as <code>std::domain_error</code> messages for
+  invalid-state calls.</li>
+<li>Keepalive: Fibaro's <code>enablePing()</code>/<code>setPingInterval(seconds)</code> drive periodic
+  <code>connection::ping()</code> calls; websocketpp arms a <strong>per-ping pong timer</strong>
+  (<code>config::timeout_pong = 5000</code> ms, <code>setPongTimeout(milliseconds)</code> to change),
+  and each new ping <strong>cancels and re-arms</strong> the previous timer. On timeout the
+  pong-timeout handler fires (Fibaro surfaces "Pong timeout" through the
+  <code>error</code> event) — <strong>the connection is not closed</strong>. flua's implementation
+  follows all of this (see below).</li>
+<li><code>send()</code> rejects non-UTF-8 with "payload is not valid UTF-8 - use
+  sendBinary() to send binary data" — flua mirrors the message verbatim.</li>
+<li>HTTP proxy support through websocketpp's asio proxy write path; DNS resolve
+  timeouts ("DNS resolution timed out").</li>
+</ul>
+<h2 id="nettcpsocket--fibaros-own-class-luabind-raw-boostasio">net.TCPSocket — Fibaro's own class (luabind), raw boost::asio</h2>
+<ul>
+<li>No third-party library. <code>TCPSocket</code> is bound with <strong>luabind</strong> (the only
+  module using it; the ws/mqtt modules use hand-rolled dispatch). Method
+  strings: <code>read</code>, <code>readBytes</code>, <code>readUntil</code>, <code>write</code>, <code>cancel</code>, <code>close</code>;
+  constructors/connects take an <code>OptionsGroup&lt;TCPSocketOptionsGroup&gt;</code>.</li>
+<li>Sits on Fibaro's session hierarchy (<code>TCPSession</code>, <code>TCPSecureSession</code> for
+  TLS) over plain boost::asio TCP sockets.</li>
+</ul>
+<h2 id="netudpsocket--fibaros-own-class-luabind-boostasioipudp">net.UDPSocket — Fibaro's own class (luabind), boost::asio::ip::udp</h2>
+<ul>
+<li>No third-party library. <code>UDPSocket</code> (luabind) with <code>sendTo</code>, <code>bind</code>,
+  <code>set_option</code>, and a <code>broadcast</code> option; the boost::asio UDP reactive socket
+  service + UDP resolver do the work. (Used by shipped plugins: nuvo,
+  camerasFinder, DenonHeos — so it is a real HC3 API even though the class is
+  thin.)</li>
+</ul>
+<h2 id="mqttclient--async_mqtt-v311--v5-machinery">mqtt.Client — async_mqtt (v3.1.1 + v5 machinery)</h2>
+<ul>
+<li>Library: <strong>async_mqtt</strong> (redboltz/async_mqtt — the
+  <code>mqtt::endpoint&lt;Mutex, LockGuard, PacketIdBytes&gt;</code> 3-parameter design; the
+  predecessor mqtt_cpp had a 4-parameter endpoint including the socket type).
+  Both <code>mqtt::v3_1_1::</code> and <code>mqtt::v5::</code> packet machinery is compiled in (v5
+  properties, puback reason codes, …). Exact version not pinned — it is a
+  numeric macro, not a string.</li>
+<li>Lua surface (from the option/name strings): <code>keepAlivePeriod</code>,
+  <code>cleanSession</code>, <code>clientId</code>, <code>lastWill</code>; TLS options <code>allowUnauthorized</code>,
+  <code>clientCertificate</code>, <code>certificateAuthority</code>, <code>useSNI</code>; <code>mqtt.QoS</code>
+  (AT_MOST_ONCE/AT_LEAST_ONCE/EXACTLY_ONCE); <code>mqtt.ConnectReturnCode</code>
+  (ACCEPTED … NOT_AUTHORIZED — v3.1.1 codes); schemes <code>mqtt</code>/<code>mqtts</code>; errors
+  "MQTT client failed with error: " / "MQTT client not connected".</li>
+<li>Whether the Lua surface exposes MQTT 5 is not evident from the strings —
+  everything user-visible there is v3.1.1-flavoured (which is what flua
+  mirrors). See also docs/notes/notes-hc3-mqtt-tls.md for an HC3 MQTT-TLS
+  field report (ALPN).</li>
+</ul>
+<h2 id="not-present-on-the-hc3-netwebsocketserver--netudpserver">Not present on the HC3: net.WebSocketServer / net.UDPServer</h2>
+<p>No <code>WebSocketServer</code> or <code>UDPServer</code> string exists anywhere in the binary, and
+no shipped plugin uses either — while every other net.* module above has
+string + plugin evidence. flua's <code>net.WebSocketServer</code>/<code>net.UDPServer</code> are
+flua extensions, not HC3 ports.</p>
+<h2 id="what-flua-implements-mapping--divergences">What flua implements (mapping + divergences)</h2>
+<ul>
+<li>HTTPClient: Python <code>urllib</code> in worker threads behind the same Lua surface
+  (timeout, <code>checkCertificate</code>, SSE — engine.py special-cases
+  <code>text/event-stream</code>). Divergence: <strong>no SOCKS</strong> (the HC3's avhttp has SOCKS4/5
+  built in); HTTP proxy credential rewriting exists.</li>
+<li>WebSocketClient: hand-rolled RFC 6455 client (<code>src/flua/websocket.py</code>,
+  threads + write lock). Keepalive now matches the HC3 semantics established
+  above: <code>enablePing</code>/<code>setPingInterval</code>/<code>disablePing</code>/<code>setPongTimeout</code> (ms,
+  default 5000), per-ping cancel-and-rearm window, "Pong timeout" via the
+  <code>error</code> event, connection stays open. Missing vs the HC3: <code>setServerCACert</code>
+  and the <code>registerEvent</code> name (flua uses <code>addEventListener</code>).</li>
+<li>TCPSocket/UDPSocket: Python sockets; API surface per the HC3 (<code>read</code>/<code>write</code>
+  aliases, <code>readUntil</code>, <code>sendTo</code>/<code>receive</code>, broadcast).</li>
+<li>mqtt.Client: minimal hand-rolled MQTT 3.1.1 (<code>src/flua/mqtt.py</code>, stdlib
+  only — lupa stays the sole runtime dependency). No v5.</li>
+</ul>
+<h2 id="open-questions">Open questions</h2>
+<ul>
+<li>The <strong>default ping interval</strong> for <code>enablePing()</code> — it lives in Fibaro's
+  stripped wrapper (a periodic asio timer), not in websocketpp; no string,
+  symbol, or relocation exposes it. flua uses 30 s (unverified).</li>
+<li>Whether the HC3's Lua <code>mqtt.Client</code> exposes MQTT 5 (the machinery is
+  compiled in, but the visible Lua surface is v3.1.1).</li>
+<li>The HC3-side behaviour of calling a ws method in an invalid state (throws a
+  domain_error whose message is the method name) — flua silently no-ops
+  some of these instead.</li>
+</ul>
+</body>
+</html>
