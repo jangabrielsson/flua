@@ -44,6 +44,34 @@ run — and the scenario travels with the file when you share it:</p>
 defaults <i>and</i> stays flexible for one-off experiments
 (<code>flua --start '2026/10/5 08:00:00' qa.lua</code>).</p>
 
+<p><b>Switching scenarios:</b> the header can <i>include</i> another
+file's directives — they become the QA's defaults, and the QA's own
+lines override them. Keep one file per scenario and switch with a single
+line:</p>
+
+<pre>
+--%%include:scenarios/night.lua    -- or: scenarios/morning.lua
+</pre>
+
+<p>where <code>scenarios/night.lua</code> holds the
+<code>--%%time:</code>/<code>--%%speed:</code>/<code>--%%db:</code> lines.
+Included paths resolve relative to the file that includes them, includes
+nest, and a missing file is an error — no silent defaults.
+(<code>.flua-directives</code> is the other layer: project-wide defaults
+that every run in the folder inherits.)</p>
+
+<p><b>Turning a directive off</b> needs no syntax — a directive is only a
+directive when the line starts with exactly <code>--%%</code>. Break the
+prefix and it becomes a plain comment:</p>
+
+<pre>
+--% %time:start=2026/10/4 18:30:00   -- disabled (split the --%%)
+--%%speed:60                        -- still active
+</pre>
+
+<p>For booleans, the explicit false is often clearer:
+<code>--%%warn:false</code>.</p>
+
 <h3>Build a house map</h3>
 
 <p>QAs talk to other devices. Give them a house to talk to:</p>
