@@ -188,7 +188,12 @@ Messages destined for the QA while it sleeps (timer callbacks, actions, UI
 and network events) are queued and delivered, in arrival order, after the
 sleeping callback resumes. It works anywhere in QA code — top level,
 <code>onInit</code>, callbacks — because the QA identity is registered before the file
-executes; only outside a QA (main-state code) does it raise an error.</p>
+executes; only outside a QA (main-state code) does it raise an error.
+The HC3 SDK globals are all present too: the <code>__fibaro_get_*</code> one-liners,
+<code>__fibaro_add_debug_message</code>, <code>__assert_type</code>, <code>__ternary</code>, <code>encodeURL</code>,
+and <code>__fibaroUseAsyncHandler</code>. <code>__fibaroSleep(ms)</code> (the HC3's C-level sleep
+that its <code>fibaro.sleep</code> wraps) is an alias of <code>fibaro.sleep</code> — same
+virtual-time suspension, same QA-only restriction.</p>
 <h2 id="vs-code-setup">VS Code setup</h2>
 <p>The repo ships <code>.vscode/launch.json</code> with five configurations (the
 <code>--tool setup</code> template has the same five, with the debug interpreter

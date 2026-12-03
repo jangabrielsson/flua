@@ -180,6 +180,11 @@ and network events) are queued and delivered, in arrival order, after the
 sleeping callback resumes. It works anywhere in QA code — top level,
 `onInit`, callbacks — because the QA identity is registered before the file
 executes; only outside a QA (main-state code) does it raise an error.
+The HC3 SDK globals are all present too: the `__fibaro_get_*` one-liners,
+`__fibaro_add_debug_message`, `__assert_type`, `__ternary`, `encodeURL`,
+and `__fibaroUseAsyncHandler`. `__fibaroSleep(ms)` (the HC3's C-level sleep
+that its `fibaro.sleep` wraps) is an alias of `fibaro.sleep` — same
+virtual-time suspension, same QA-only restriction.
 
 ## VS Code setup
 

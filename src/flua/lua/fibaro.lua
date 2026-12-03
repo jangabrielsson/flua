@@ -12,6 +12,18 @@ __TAG = __TAG or "FLUA"
 ---@diagnostic disable-next-line: lowercase-global
 function __ternary(c, t,f) if c then return t else return f end end
 
+-- Percent-encodes a string for use in URLs (the HC3 SDK helper): every
+-- non-alphanumeric byte becomes %XX uppercase hex.
+---@diagnostic disable-next-line: lowercase-global
+function encodeURL(str)
+  if str ~= nil then
+    str = string.gsub(str, "([^%w])", function(c)
+      return string.format("%%%02X", string.byte(c))
+    end)
+  end
+  return str
+end
+
 -- Retrieves all devices from the system.
 -- @return A table containing all device objects.
 ---@diagnostic disable-next-line: lowercase-global
@@ -75,6 +87,14 @@ function __fibaro_get_breached_partitions() return api.get("/alarms/v1/partition
 -- @return Always true.
 ---@diagnostic disable-next-line: lowercase-global
 function __fibaroUseAsyncHandler(_) return true end
+
+-- The HC3's C-level sleep global (the SDK's fibaro.sleep wraps it). flua
+-- aliases it to fibaro.sleep: suspend the CALLING QA for ms of virtual
+-- time — QA code only, like the HC3 where it suspends the running QA.
+---@diagnostic disable-next-line: lowercase-global
+function __fibaroSleep(ms)
+  return fibaro.sleep(ms)
+end
 
 -- Asserts that a parameter is of a specific type.
 -- Throws an error if the type does not match.

@@ -2994,3 +2994,30 @@ async def test_example_list_child_bindings_and_data(tmp_path, capsys) -> None:
         assert "Speakers MUTE player1" in capsys.readouterr().out
     finally:
         await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_hc3_sdk_globals_fibaro_sleep_and_encode_url(tmp_path, capsys) -> None:
+    # the two SDK globals ported late: __fibaroSleep (HC3 C-level, flua
+    # aliases fibaro.sleep) and encodeURL (the SDK's URL encoder — every
+    # non-alphanumeric byte becomes %XX uppercase hex, nil stays nil)
+    script = tmp_path / "sdk.lua"
+    script.write_text(
+        "print('URL', encodeURL('a b/c%'))\n"
+        "print('NIL', encodeURL(nil))\n"
+        "setTimeout(function()\n"
+        "  __fibaroSleep(50)\n"
+        "  print('SLEPT')\n"
+        "end, 10)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(str(script), None, {}, str(script))
+        await wait_until(lambda: not engine.has_pending_work())
+        out = capsys.readouterr().out
+        assert "URL a%20b%2Fc%25" in out
+        assert "NIL nil" in out
+        assert "SLEPT" in out
+    finally:
+        await engine.stop()
