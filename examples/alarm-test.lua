@@ -17,10 +17,10 @@ local function main()
   api.post("/alarms/v1/partitions", {name='MyPartition'})
   countPartitions() -- count = 1
 
-  -- _FLUA.loadSimDevice('alarmPartition')
-  -- countPartitions()
+  _FLUA.loadSimDevice('alarmPartition')
+  countPartitions() -- count = 2
 
-  -- fibaro.call(5001, "arm")
+  fibaro.call(5001, "arm")
 
   local sensor = _FLUA.loadSimDevice('doorSensor')
   local part = api.get("/alarms/v1/partitions/1")
@@ -44,6 +44,8 @@ function QuickApp:onInit()
         print("Home armed", not event.data.newValue)
       elseif t == 'AlarmPartitionBreachedEvent' then
         print("Breached",event.data.partitionId,event.data.breached)
+      elseif t == 'HomeBreachedEvent' then
+        print("Home breached",event.data.breached)
       end
     end
   )
