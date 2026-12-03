@@ -4,6 +4,17 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.211] - 2026-12-03
+
+### Added
+- the HC3 SDK globals __fibaroSleep and encodeURL
+- ws setPongTimeout + HC3-parity pong-timeout event (no close)
+- HC3-compatible websocket keepalive pings — enablePing/setPingInterval/disablePing, off by default
+
+### Changed
+- net-impl note — what the HC3's net.* modules are built from (LuaEnvironment field guide)
+- best-practices post — scenario files via --%%include and the --%%-prefix trick to disable directives
+
 ## [0.1.210] - 2026-12-03
 
 ### Changed
