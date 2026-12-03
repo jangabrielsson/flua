@@ -4,6 +4,18 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.210] - 2026-12-03
+
+### Changed
+- best-practices post — the flua-test snippet ships portably (--%%file) and no-ops on the HC3
+- forum post — best practices for calm QuickApp development
+- better alarm test example
+- alarms: reject non-list devices (the Lua off-by-one trap); fix the alarm-test example's array append
+- viewer: labels render HTML again (lenient v1-style preview) — documented against the HC3's plain-text v2 labels
+- viewer: v2 labels render plain text like the HC3 (the rich-text route is the v1 view)
+- forum post — what's new in 0.1.184-0.1.209
+- fix
+
 ## [0.1.209] - 2026-12-01
 
 ### Changed
