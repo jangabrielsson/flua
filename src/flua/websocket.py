@@ -556,7 +556,14 @@ class WebSocketPool:
     def new_slot(self, qa: int) -> int:
         with self._lock:
             self._counter += 1
-            self._entries[self._counter] = {"client": None, "qa": int(qa)}
+            self._entries[self._counter] = {
+                "client": None,
+                "qa": int(qa),
+                # keepalive settings made BEFORE connect(): buffered here
+                # and applied to the WsClient when it is created (the HC3
+                # stores them on the client at creation time — issue #6)
+                "ping": {"interval": None, "pong_timeout": None, "enabled": False},
+            }
             return self._counter
 
     def _entry(self, conn: int) -> dict[str, Any] | None:
@@ -597,6 +604,17 @@ class WebSocketPool:
             return False, str(exc)
         with self._lock:
             entry["client"] = client
+            # apply keepalive settings made before connect() (issue #6):
+            # a setter landing after the store delegates to the client
+            # directly, one landing before wrote the pending dict — both
+            # orders converge here, inside the same lock
+            pending = entry.get("ping") or {}
+            if pending.get("interval") is not None:
+                client.set_ping_interval(pending["interval"])
+            if pending.get("pong_timeout") is not None:
+                client.set_pong_timeout(pending["pong_timeout"])
+            if pending.get("enabled"):
+                client.enable_ping()
             if conn in self._close_requested:
                 # close() arrived while the handshake was in flight: the HC3
                 # closes the socket as soon as the handshake finishes and
@@ -643,31 +661,52 @@ class WebSocketPool:
         return client is not None and client.is_open()
 
     def enable_ping(self, conn: int, interval: float | None = None) -> bool:
-        """net.WebSocketClient:enablePing()."""
+        """net.WebSocketClient:enablePing(). Before connect() the setting
+        is buffered on the slot and applied when the client is created."""
         entry = self._entry(conn)
-        if entry is None or entry.get("client") is None:
+        if entry is None:
             return False
-        return entry["client"].enable_ping(interval)
+        client = entry.get("client")
+        if client is None:
+            entry["ping"]["enabled"] = True
+            if interval is not None:
+                entry["ping"]["interval"] = interval
+            return True
+        return client.enable_ping(interval)
 
     def set_ping_interval(self, conn: int, interval: float) -> bool:
-        """net.WebSocketClient:setPingInterval(seconds) — store only."""
+        """net.WebSocketClient:setPingInterval(seconds) — store only
+        (buffered on the slot before connect())."""
         entry = self._entry(conn)
-        if entry is None or entry.get("client") is None:
+        if entry is None:
             return False
-        return entry["client"].set_ping_interval(interval)
+        client = entry.get("client")
+        if client is None:
+            entry["ping"]["interval"] = interval
+            return True
+        return client.set_ping_interval(interval)
 
     def set_pong_timeout(self, conn: int, milliseconds: float) -> bool:
-        """net.WebSocketClient:setPongTimeout(milliseconds) — store only."""
+        """net.WebSocketClient:setPongTimeout(milliseconds) — store only
+        (buffered on the slot before connect())."""
         entry = self._entry(conn)
-        if entry is None or entry.get("client") is None:
+        if entry is None:
             return False
-        return entry["client"].set_pong_timeout(milliseconds)
+        client = entry.get("client")
+        if client is None:
+            entry["ping"]["pong_timeout"] = milliseconds
+            return True
+        return client.set_pong_timeout(milliseconds)
 
     def disable_ping(self, conn: int) -> bool:
         entry = self._entry(conn)
-        if entry is None or entry.get("client") is None:
+        if entry is None:
             return False
-        entry["client"].disable_ping()
+        client = entry.get("client")
+        if client is None:
+            entry["ping"]["enabled"] = False
+            return True
+        client.disable_ping()
         return True
 
     def close(self, conn: int) -> bool:

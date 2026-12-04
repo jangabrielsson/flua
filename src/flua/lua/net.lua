@@ -309,9 +309,13 @@ end
 -- to change it), the error event fires with "Pong timeout" — the
 -- connection itself stays open, like the HC3. setPingInterval() and
 -- setPongTimeout() only store; enablePing() turns pinging on (with the
--- stored or the default values).
+-- stored or the default values). All four may be called before connect():
+-- the settings are buffered on the connection slot and applied at connect,
+-- like the HC3 storing them at client creation.
 function WsBase:enablePing()
-  _PY.ws_enable_ping(self._conn, nil)
+  if not _PY.ws_enable_ping(self._conn, nil) then
+    error("enablePing: connection slot is gone", 2)
+  end
 end
 
 function WsBase:setPingInterval(seconds)
@@ -319,7 +323,9 @@ function WsBase:setPingInterval(seconds)
   if seconds == nil or seconds ~= seconds or seconds == math.huge or seconds <= 0 then
     error("setPingInterval: expected a positive finite number of seconds", 2)
   end
-  _PY.ws_set_ping_interval(self._conn, seconds)
+  if not _PY.ws_set_ping_interval(self._conn, seconds) then
+    error("setPingInterval: connection slot is gone", 2)
+  end
 end
 
 function WsBase:setPongTimeout(milliseconds)
@@ -327,11 +333,15 @@ function WsBase:setPongTimeout(milliseconds)
   if milliseconds == nil or milliseconds ~= milliseconds or milliseconds == math.huge or milliseconds <= 0 then
     error("setPongTimeout: expected a positive finite number of milliseconds", 2)
   end
-  _PY.ws_set_pong_timeout(self._conn, milliseconds)
+  if not _PY.ws_set_pong_timeout(self._conn, milliseconds) then
+    error("setPongTimeout: connection slot is gone", 2)
+  end
 end
 
 function WsBase:disablePing()
-  _PY.ws_disable_ping(self._conn)
+  if not _PY.ws_disable_ping(self._conn) then
+    error("disablePing: connection slot is gone", 2)
+  end
 end
 
 local function newWsClient(options)

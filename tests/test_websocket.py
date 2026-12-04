@@ -993,3 +993,97 @@ def test_ping_loop_park_does_not_hot_spin() -> None:
     thread.join(timeout=1.0)
     assert not thread.is_alive(), "parked ping loop did not exit on close()"
     assert 2 <= len(calls) <= 8, f"parked loop woke {len(calls)} times in 0.35s — hot spin?"
+
+
+@pytest.mark.asyncio
+async def test_websocket_keepalive_configured_before_connect_pings(capsys) -> None:
+    # issue #6: enablePing() before connect() was silently dropped — the
+    # slot buffers the keepalive and applies it when the client is created
+    server = EchoWsServer()
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function() end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('CLOSED', ws:isOpen())\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        "  ws:setPingInterval(0.2)\n"
+        "  ws:setPongTimeout(150)\n"
+        "  ws:enablePing()\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 700)\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="ALIVE",
+    )
+    assert "ALIVE true" in out
+    assert "ERROR" not in out
+    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
+    assert pings >= 2, f"pre-connect enablePing must ping, saw {pings}"
+
+
+@pytest.mark.asyncio
+async def test_websocket_keepalive_setters_before_connect_apply(capsys) -> None:
+    # issue #6 scenario B: setters before connect(), enablePing() in the
+    # connected handler — the stored 0.2s interval must apply, not the 30s
+    # default (with the bug the test sees one ping at t0 and then silence)
+    server = EchoWsServer()
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function()\n"
+        "    ws:enablePing()\n"
+        "  end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('CLOSED', ws:isOpen())\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        "  ws:setPingInterval(0.2)\n"
+        "  ws:setPongTimeout(150)\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 700)\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="ALIVE",
+    )
+    assert "ALIVE true" in out
+    assert "ERROR" not in out
+    pings = sum(1 for opcode, _ in server.seen_frames if opcode == 0x9)
+    assert pings >= 3, f"pre-connect interval must apply, saw {pings} pings"
+
+
+@pytest.mark.asyncio
+async def test_websocket_pong_timeout_configured_before_connect(capsys) -> None:
+    # the pre-connect pong timeout buffers too: a silent peer fires
+    # "Pong timeout" at the requested 150ms, not the 5000ms default
+    server = EchoWsServer(answer_pings=False)
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ws = net.WebSocketClient()\n"
+        "  ws:addEventListener('connected', function() end)\n"
+        "  ws:addEventListener('disconnected', function()\n"
+        "    print('CLOSED', ws:isOpen())\n"
+        "  end)\n"
+        "  ws:addEventListener('error', function(e) print('ERROR', tostring(e)) end)\n"
+        "  ws:setPingInterval(0.2)\n"
+        "  ws:setPongTimeout(150)\n"
+        "  ws:enablePing()\n"
+        f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"
+        "  setTimeout(function()\n"
+        "    print('ALIVE', ws:isOpen())\n"
+        "    ws:close()\n"
+        "  end, 600)\n"
+        "end, 20)\n",
+        capsys=capsys,
+        needle="ALIVE",
+    )
+    assert "ALIVE true" in out
+    assert out.count("ERROR Pong timeout") >= 2, out
+    assert out.count("CLOSED") == 1, out
