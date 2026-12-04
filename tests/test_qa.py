@@ -3021,3 +3021,54 @@ async def test_hc3_sdk_globals_fibaro_sleep_and_encode_url(tmp_path, capsys) -> 
         assert "SLEPT" in out
     finally:
         await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_settimeout_error_callback_routes_handler_failures(tmp_path, capsys) -> None:
+    # the HC3's C addTimer takes an optional error callback — a failing
+    # timer handler routes there instead of the engine error handler
+    script = tmp_path / "timerrcb.lua"
+    script.write_text(
+        "setTimeout(function() error('boom') end, 10, function(err)\n"
+        "  print('CAUGHT', tostring(err))\n"
+        "end)\n"
+        "setTimeout(function() print('DONE') end, 30)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(str(script), None, {}, str(script))
+        await wait_until(lambda: not engine.has_pending_work())
+        out = capsys.readouterr().out
+        assert "CAUGHT" in out and "boom" in out, out
+        assert "DONE" in out, out  # the QA survived the handler error
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_setinterval_error_callback_routes_each_tick(tmp_path, capsys) -> None:
+    script = tmp_path / "intervalrcb.lua"
+    script.write_text(
+        "local n = 0\n"
+        "local ref\n"
+        "ref = setInterval(function()\n"
+        "  n = n + 1\n"
+        "  error('tick')\n"
+        "end, 20, function(err)\n"
+        "  print('CAUGHT', n, tostring(err))\n"
+        "  if n >= 2 then clearInterval(ref) end\n"
+        "end)\n"
+        "setTimeout(function() print('DONE', n) end, 100)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(str(script), None, {}, str(script))
+        await wait_until(lambda: not engine.has_pending_work())
+        out = capsys.readouterr().out
+        assert "CAUGHT 1" in out and "tick" in out, out
+        assert "CAUGHT 2" in out, out
+        assert "DONE 2" in out, out
+    finally:
+        await engine.stop()

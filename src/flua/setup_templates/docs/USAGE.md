@@ -1941,6 +1941,11 @@ after its own `require`s — verified on a live HC3 5.221:
   (`fibaro.sleep`, per-QA coroutines, the async pump) is an emulator
   extension — guard it with `if _FLUA then ... end` when the QA must also
   run on the HC3.
+
+Like the HC3's C `addTimer`, `setTimeout(fn, ms, errorCallback?)` and
+`setInterval(fn, ms, errorCallback?)` take an optional error callback: a
+failing handler is `pcall`-routed to it instead of the engine error handler
+(the SDK's `fibaro.setTimeout` wraps the same contract).
 - `require` — gone too (removed by the plugin runner, not the template),
   so QAs cannot load Lua modules on the HC3; neither `--%%file` includes
   nor flua's bundled `$` libraries exist there.

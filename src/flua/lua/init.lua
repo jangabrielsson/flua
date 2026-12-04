@@ -247,7 +247,31 @@ function _FLUA.setTimeout(fn, ms, qa)
   }
   return id
 end
-setTimeout = _FLUA.setTimeout
+
+-- the HC3's C addTimer takes an optional error callback: a failing timer
+-- handler is routed to it (pcall'd, like the SDK's fibaro.setTimeout
+-- wrapper) instead of hitting the engine error handler. The flag
+-- _FLUA.background sets must survive the wrap.
+local function withErrorHandler(fn, errorCallback)
+  if errorCallback == nil then
+    return fn
+  end
+  local original = fn
+  local wrapped = function()
+    local ok, err = pcall(original)
+    if not ok then
+      pcall(errorCallback, err)
+    end
+  end
+  if backgroundCallbacks[original] == true then
+    backgroundCallbacks[wrapped] = true
+  end
+  return wrapped
+end
+
+setTimeout = function(fn, ms, errorCallback)
+  return _FLUA.setTimeout(withErrorHandler(fn, errorCallback), ms)
+end
 
 function _FLUA.clearTimeout(id)
   if callbacks[id] then
@@ -273,7 +297,9 @@ function _FLUA.setInterval(fn, ms, qa)
   intervals[id] = _FLUA.setTimeout(tick, ms, qa)
   return id
 end
-setInterval = _FLUA.setInterval
+setInterval = function(fn, ms, errorCallback)
+  return _FLUA.setInterval(withErrorHandler(fn, errorCallback), ms)
+end
 
 function _FLUA.clearInterval(id)
   local timeoutId = intervals[id]
@@ -928,12 +954,12 @@ end
 
 function _FLUA.makeQaEnv(qaId)
   local env = {}
-  env.setTimeout = function(fn, ms)
-    return _FLUA.setTimeout(fn, ms, qaId)
+  env.setTimeout = function(fn, ms, errorCallback)
+    return _FLUA.setTimeout(withErrorHandler(fn, errorCallback), ms, qaId)
   end
   env.clearTimeout = _FLUA.clearTimeout
-  env.setInterval = function(fn, ms)
-    return _FLUA.setInterval(fn, ms, qaId)
+  env.setInterval = function(fn, ms, errorCallback)
+    return _FLUA.setInterval(withErrorHandler(fn, errorCallback), ms, qaId)
   end
   env.clearInterval = _FLUA.clearInterval
   env.exit = function(code)  -- HC3: terminates this QA

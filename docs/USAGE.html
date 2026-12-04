@@ -1942,16 +1942,20 @@ after its own <code>require</code>s — verified on a live HC3 5.221:</p>
   (<code>fibaro.sleep</code>, per-QA coroutines, the async pump) is an emulator
   extension — guard it with <code>if _FLUA then ... end</code> when the QA must also
   run on the HC3.</li>
-<li><code>require</code> — gone too (removed by the plugin runner, not the template),
-  so QAs cannot load Lua modules on the HC3; neither <code>--%%file</code> includes
-  nor flua's bundled <code>$</code> libraries exist there.</li>
-<li><code>load</code>, <code>loadfile</code>, <code>loadstring</code>, <code>dofile</code>, <code>module</code>, <code>getfenv</code>,
-  <code>setfenv</code>, <code>debug</code>, <code>file</code>, <code>io</code>, <code>package</code>, <code>rawequal</code>, <code>rawget</code>,
-  <code>rawset</code></li>
-<li><code>os.execute</code>, <code>os.getenv</code>, <code>os.remove</code>, <code>os.rename</code>, <code>os.setlocale</code>,
-  <code>os.tmpname</code> — the rest of <code>os</code> (<code>time</code>, <code>date</code>, <code>clock</code>, <code>difftime</code>)
-  stays available.</li>
 </ul>
+<p>Like the HC3's C <code>addTimer</code>, <code>setTimeout(fn, ms, errorCallback?)</code> and
+<code>setInterval(fn, ms, errorCallback?)</code> take an optional error callback: a
+failing handler is <code>pcall</code>-routed to it instead of the engine error handler
+(the SDK's <code>fibaro.setTimeout</code> wraps the same contract).
+- <code>require</code> — gone too (removed by the plugin runner, not the template),
+  so QAs cannot load Lua modules on the HC3; neither <code>--%%file</code> includes
+  nor flua's bundled <code>$</code> libraries exist there.
+- <code>load</code>, <code>loadfile</code>, <code>loadstring</code>, <code>dofile</code>, <code>module</code>, <code>getfenv</code>,
+  <code>setfenv</code>, <code>debug</code>, <code>file</code>, <code>io</code>, <code>package</code>, <code>rawequal</code>, <code>rawget</code>,
+  <code>rawset</code>
+- <code>os.execute</code>, <code>os.getenv</code>, <code>os.remove</code>, <code>os.rename</code>, <code>os.setlocale</code>,
+  <code>os.tmpname</code> — the rest of <code>os</code> (<code>time</code>, <code>date</code>, <code>clock</code>, <code>difftime</code>)
+  stays available.</p>
 <p>Scenes run under a separate whitelist environment that is at least as
 restricted (no <code>require</code>, <code>io</code>, <code>package</code>, <code>coroutine</code> either). flua does
 not sandbox QAs — the emulator is a development tool. The compatibility
