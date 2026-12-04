@@ -835,7 +835,7 @@ async def test_websocket_pong_timeout_fires_error_and_stays_open(capsys) -> None
         "  end, 600)\n"
         "end, 20)\n",
         capsys=capsys,
-        needle="ALIVE",
+        needle="CLOSED",
     )
     assert "ALIVE true" in out
     assert out.count("ERROR Pong timeout") >= 2, out
@@ -1082,7 +1082,7 @@ async def test_websocket_pong_timeout_configured_before_connect(capsys) -> None:
         "  end, 600)\n"
         "end, 20)\n",
         capsys=capsys,
-        needle="ALIVE",
+        needle="CLOSED",
     )
     assert "ALIVE true" in out
     assert out.count("ERROR Pong timeout") >= 2, out
