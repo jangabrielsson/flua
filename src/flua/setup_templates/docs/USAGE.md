@@ -1309,7 +1309,22 @@ also runs on the HC3 and travels in the `.fqa` like any QA file):
 
 A missing bundled library (or a path-escape attempt like `$../x.lua`) is a
 loud load error. See `examples/multifile.lua`. The HC3's file API works
-offline too (`api.get('/quickApp/' .. _FLUA.qaId .. '/files')` etc.).
+offline too (`api.get('/quickApp/' .. _FLUA.qaId .. '/files')` etc.):
+
+**QuickApp files API (offline)** — the implemented surface, mirroring the
+HC3:
+- `POST /quickApp` — with a full `.fqa` body (a `files` list) **imports the
+  package** (files unpacked, QA boots); with only `name`/`type` it creates
+  an empty QA shell
+- `GET /quickApp/{id}/files` — `[{name, type, isMain, isOpen}]`; a single
+  file adds `content`: `GET /quickApp/{id}/files/{name}`
+- `POST /quickApp/{id}/files` — create a file (empty by default)
+- `PUT /quickApp/{id}/files/{name}` — update one file; `PUT
+  /quickApp/{id}/files` with an array updates several **in one restart**
+- `DELETE /quickApp/{id}/files/{name}` — remove a file (`main` refuses: 404)
+- every successful mutation **restarts the QA**; `main` may be updated by
+  imported QAs (their files live in flua-owned temp dirs) but not by
+  CLI-loaded projects (the source file on your disk stays untouched — 403)
 
 `--%%file` files are the QA's *shipped* files — they travel into the `.fqa`
 (`--tool pack`, uploads). The declared file NAME is the name on the
@@ -1703,7 +1718,10 @@ everything works between them:
 - `GET /refreshStates?last=N` — the HC3's polling change feed
 
 QAs find each other by name with `fibaro.getIds({type = "quickApp"})` — see
-`examples/qa3.lua` and `examples/qa4.lua` calling each other.
+`examples/qa3.lua` and `examples/qa4.lua` calling each other. **Offline,
+`fibaro.getIds({type="quickApp"})` returns `{}`** — the working discovery
+idiom in the sim is `api.get("/devices?interface=quickApp")`, which lists
+the running QAs (the same shape `getIds` filters on the HC3).
 
 ## Loading QAs at runtime
 
@@ -1884,7 +1902,22 @@ in, optional reply out, and WS is message-based with optional replies plus
 server-initiated pushes. WS binary messages echo back as binary frames,
 byte-safe, and TCP/UDP/WS payloads cross the engine bridge byte-safe. A handler
 that raises replies `500` (HTTP) or nothing; a handler that never returns
-answers `504` after 10 s. Mock scaffolding can live in a sibling file loaded
+answers `504` after 10 s.
+
+**The HTTP contract, precisely** (mock servers are written from this alone):
+- the handler receives `{ method, url, headers, body }` — `method` is
+  uppercase; `url` is the **raw request target** (path + query, e.g.
+  `"/api/x?a=1"`), not a full URL
+- inbound header names are **lowercased** — `req.headers["authorization"]`,
+  not `req.headers["Authorization"]`; `body` is the raw string (empty when
+  absent)
+- the handler returns one of: `{status=..., body=..., headers={...}}` (a
+  dict/list `body` is JSON-encoded with `Content-Type: application/json`),
+  a bare string (→ `200 text/plain`), or `nil` (→ `204` no content)
+- a raising handler replies `500` with the error; a handler that never
+  returns gets `504` after 10 s
+- `listen(port, handler)` with port `0` picks a free port, exposed as
+  `server.port` Mock scaffolding can live in a sibling file loaded
 with `require` — it runs in the QA's own environment (so it can use
 `net.*Server`, `fibaro`, timers directly), and stays runtime-only, never
 part of the `.fqa` package. Guard the line so the QA still runs on the real
@@ -1961,7 +1994,11 @@ restricted (no `require`, `io`, `package`, `coroutine` either). flua does
 not sandbox QAs — the emulator is a development tool. The compatibility
 contract is therefore the reverse one: a QA that stays inside the HC3's
 sandbox surface runs the same in flua; flua-only conveniences must be
-guarded, or the QA stays emulator-bound.
+guarded, or the QA stays emulator-bound. Concretely, flua QAs **do** have
+`io` (e.g. `io.open` to read fixture files a mock server serves) and
+`os.getenv` for dev/test scaffolding — the HC3 nils both, and neither
+travels in a packaged `.fqa`, so guard them (`if io then ... end`) when
+the QA must also run on the controller.
 
 ### Loading files into a QA's environment
 

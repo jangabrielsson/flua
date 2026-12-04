@@ -1305,7 +1305,21 @@ also runs on the HC3 and travels in the <code>.fqa</code> like any QA file):</p>
 </code></pre>
 <p>A missing bundled library (or a path-escape attempt like <code>$../x.lua</code>) is a
 loud load error. See <code>examples/multifile.lua</code>. The HC3's file API works
-offline too (<code>api.get('/quickApp/' .. _FLUA.qaId .. '/files')</code> etc.).</p>
+offline too (<code>api.get('/quickApp/' .. _FLUA.qaId .. '/files')</code> etc.):</p>
+<p><strong>QuickApp files API (offline)</strong> — the implemented surface, mirroring the
+HC3:
+- <code>POST /quickApp</code> — with a full <code>.fqa</code> body (a <code>files</code> list) <strong>imports the
+  package</strong> (files unpacked, QA boots); with only <code>name</code>/<code>type</code> it creates
+  an empty QA shell
+- <code>GET /quickApp/{id}/files</code> — <code>[{name, type, isMain, isOpen}]</code>; a single
+  file adds <code>content</code>: <code>GET /quickApp/{id}/files/{name}</code>
+- <code>POST /quickApp/{id}/files</code> — create a file (empty by default)
+- <code>PUT /quickApp/{id}/files/{name}</code> — update one file; <code>PUT
+  /quickApp/{id}/files</code> with an array updates several <strong>in one restart</strong>
+- <code>DELETE /quickApp/{id}/files/{name}</code> — remove a file (<code>main</code> refuses: 404)
+- every successful mutation <strong>restarts the QA</strong>; <code>main</code> may be updated by
+  imported QAs (their files live in flua-owned temp dirs) but not by
+  CLI-loaded projects (the source file on your disk stays untouched — 403)</p>
 <p><code>--%%file</code> files are the QA's <em>shipped</em> files — they travel into the <code>.fqa</code>
 (<code>--tool pack</code>, uploads). The declared file NAME is the name on the
 controller: the HC3's upload accepts anything, but its file editor
@@ -1738,7 +1752,10 @@ everything works between them:</p>
 <li><code>GET /refreshStates?last=N</code> — the HC3's polling change feed</li>
 </ul>
 <p>QAs find each other by name with <code>fibaro.getIds({type = "quickApp"})</code> — see
-<code>examples/qa3.lua</code> and <code>examples/qa4.lua</code> calling each other.</p>
+<code>examples/qa3.lua</code> and <code>examples/qa4.lua</code> calling each other. <strong>Offline,
+<code>fibaro.getIds({type="quickApp"})</code> returns <code>{}</code></strong> — the working discovery
+idiom in the sim is <code>api.get("/devices?interface=quickApp")</code>, which lists
+the running QAs (the same shape <code>getIds</code> filters on the HC3).</p>
 <h2 id="loading-qas-at-runtime">Loading QAs at runtime</h2>
 <p>From VS Code you often run one QA — let it bring up the QAs it needs:</p>
 <pre><code class="language-lua">local id = _FLUA.loadQAfromFile(&quot;examples/qa3.lua&quot;)   -- annotations parsed
@@ -1899,7 +1916,21 @@ in, optional reply out, and WS is message-based with optional replies plus
 server-initiated pushes. WS binary messages echo back as binary frames,
 byte-safe, and TCP/UDP/WS payloads cross the engine bridge byte-safe. A handler
 that raises replies <code>500</code> (HTTP) or nothing; a handler that never returns
-answers <code>504</code> after 10 s. Mock scaffolding can live in a sibling file loaded
+answers <code>504</code> after 10 s.</p>
+<p><strong>The HTTP contract, precisely</strong> (mock servers are written from this alone):
+- the handler receives <code>{ method, url, headers, body }</code> — <code>method</code> is
+  uppercase; <code>url</code> is the <strong>raw request target</strong> (path + query, e.g.
+  <code>"/api/x?a=1"</code>), not a full URL
+- inbound header names are <strong>lowercased</strong> — <code>req.headers["authorization"]</code>,
+  not <code>req.headers["Authorization"]</code>; <code>body</code> is the raw string (empty when
+  absent)
+- the handler returns one of: <code>{status=..., body=..., headers={...}}</code> (a
+  dict/list <code>body</code> is JSON-encoded with <code>Content-Type: application/json</code>),
+  a bare string (→ <code>200 text/plain</code>), or <code>nil</code> (→ <code>204</code> no content)
+- a raising handler replies <code>500</code> with the error; a handler that never
+  returns gets <code>504</code> after 10 s
+- <code>listen(port, handler)</code> with port <code>0</code> picks a free port, exposed as
+  <code>server.port</code> Mock scaffolding can live in a sibling file loaded
 with <code>require</code> — it runs in the QA's own environment (so it can use
 <code>net.*Server</code>, <code>fibaro</code>, timers directly), and stays runtime-only, never
 part of the <code>.fqa</code> package. Guard the line so the QA still runs on the real
@@ -1961,7 +1992,11 @@ restricted (no <code>require</code>, <code>io</code>, <code>package</code>, <cod
 not sandbox QAs — the emulator is a development tool. The compatibility
 contract is therefore the reverse one: a QA that stays inside the HC3's
 sandbox surface runs the same in flua; flua-only conveniences must be
-guarded, or the QA stays emulator-bound.</p>
+guarded, or the QA stays emulator-bound. Concretely, flua QAs <strong>do</strong> have
+<code>io</code> (e.g. <code>io.open</code> to read fixture files a mock server serves) and
+<code>os.getenv</code> for dev/test scaffolding — the HC3 nils both, and neither
+travels in a packaged <code>.fqa</code>, so guard them (<code>if io then ... end</code>) when
+the QA must also run on the controller.</p>
 <h3 id="loading-files-into-a-qas-environment">Loading files into a QA's environment</h3>
 <p>flua keeps the loaders the HC3 nils, but which environment a loaded file
 runs in is easy to get wrong. Inside a QA, the QA's <code>_G</code> <strong>is</strong> its own
