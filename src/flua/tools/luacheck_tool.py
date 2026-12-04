@@ -54,6 +54,10 @@ FLUA_GLOBALS = (
     "RefreshStateSubscriber",
     "class",
     "util",
+    # Lua 5.3 compatibility shims: flua's Lua 5.4 dropped bit32, so the
+    # runtime ships native-operator-backed bit32 (and its LuaBitOp twin)
+    "bit32",
+    "bit",
     # the std tables are mutable in QA code: Utils.lua defines
     # table.copy / string.buff and other closure files use them —
     # allow_defined covers globals, not std-table FIELDS
