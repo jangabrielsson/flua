@@ -4,6 +4,16 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.216] - 2026-12-04
+
+### Added
+- the QA editor loop — open in editor, edit offline, save to HC3 (vscode)
+
+### Changed
+- luals: mqtt in the .luarc.json diagnostics globals (the HC3 global was missing)
+- luals: bit32/bit in the .luarc.json diagnostics globals (repo + pip template)
+- check: whitelist the bit32/bit compatibility shims as known globals
+
 ## [0.1.215] - 2026-12-04
 
 ### Changed
