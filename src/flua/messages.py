@@ -327,9 +327,18 @@ def mqtt_event(qa: int, conn: int, event: str, data: Any = None) -> dict[str, An
     return msg
 
 
-def restart_qa_msg(qa_id: int, path: str, config: dict[str, Any], arg0: str) -> dict[str, Any]:
-    """Re-run a QA's code (files changed): extras load first, main last."""
-    files = [{"name": f["name"], "path": f["path"]} for f in config.get("files") or []]
+def restart_qa_msg(
+    qa_id: int,
+    path: str,
+    config: dict[str, Any],
+    arg0: str,
+    files: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Re-run a QA's code (files changed): extras load first, main last.
+    `files` is the QA's live list at enqueue (the Lua side re-fetches the
+    authoritative list at processing time anyway)."""
+    if files is None:
+        files = [{"name": f["name"], "path": f["path"]} for f in config.get("files") or []]
     return {
         "type": RESTART_QA,
         "id": int(qa_id),

@@ -1655,10 +1655,40 @@ class LuaEngine:
         self.server_host.close_qa(int(qa_id))  # old code's mock servers die too
         self.enqueue_outbound(
             messages.restart_qa_msg(
-                int(qa_id), info["path"] or "", info["config"], info["path"] or ""
+                int(qa_id),
+                info["path"] or "",
+                info["config"],
+                info["path"] or "",
+                info["files"],
             )
         )
         self._system_event("qa_restart", qa_id, "")
+
+    def qa_owns_file(self, path: str) -> bool:
+        """True when the file lives in an engine-owned directory (imported
+        QAs, .fqa unpack dirs) — its bytes belong to flua, so rewriting
+        main is the HC3 semantics. A CLI project's real source file
+        returns False (the PUT-main guard)."""
+        real = os.path.realpath(str(path))
+        for base in self._qa_file_dirs:
+            prefix = os.path.realpath(base)
+            if real == prefix or real.startswith(prefix + os.sep):
+                return True
+        return False
+
+    def qa_file_entries(self, qa_id: int) -> list[dict[str, Any]] | None:
+        """The QA's CURRENT file entries ({name, path, isMain}) — the
+        authoritative set for a restart, fresher than any queued
+        restartQA message (a DELETE mid-update lands between enqueue and
+        processing; issue #7). Distinct from qa_file_list, the
+        metadata-only view the REST GET /files route serves."""
+        info = self._qas.get(int(qa_id))
+        if info is None:
+            return None
+        return [
+            {"name": f["name"], "path": f["path"], "isMain": bool(f.get("isMain"))}
+            for f in info.get("files") or []
+        ]
 
     def _qa_file_dir(self, qa_id: int) -> str:
         base = os.path.join(tempfile.gettempdir(), f"flua-qa-files-{os.getpid()}")

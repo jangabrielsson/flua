@@ -1567,7 +1567,20 @@ handlers.restartQA = function(msg)
   local env = qaEnvFor(msg.id)
   runInQa(msg.id, function()
     startQaInEnv(env, msg.id, msg.config or {}, { [0] = msg.arg0 }, function()
-      local ok, err = loadExtraFiles(msg.files, env)
+      -- the live file list beats the queued snapshot: a DELETE mid-update
+      -- unlinks a file between enqueue and processing (issue #7). Extras
+      -- load first; main loads via loadfile(msg.path) below, so drop it.
+      local files = _PY.qa_file_entries(msg.id)
+      if files == nil then
+        files = msg.files
+      else
+        local extras = {}
+        for _, f in ipairs(files) do
+          if not f.isMain then extras[#extras + 1] = f end
+        end
+        files = extras
+      end
+      local ok, err = loadExtraFiles(files, env)
       if not ok then return nil, err end
       if msg.config and msg.config.scene then
         return env._FLUA.sceneDeclarations(msg.path)  -- scene: parse only at boot

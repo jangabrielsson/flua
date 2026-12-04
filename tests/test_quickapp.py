@@ -1027,3 +1027,87 @@ async def test_device_actions_route_through_the_qa_onAction(tmp_path, capsys) ->
     out = capsys.readouterr().out
     assert "HANDLER turnOn" in out
     assert "METHOD turnOn" not in out
+
+
+@pytest.mark.asyncio
+async def test_imported_qa_can_put_its_own_main(tmp_path, capsys) -> None:
+    # issue #7 part 1: single-file PUT of main was 403 for every QA — the
+    # guard exists only for CLI projects whose main lives on the user's
+    # disk; an imported QA's files are flua-owned and main updates work
+    fqa = {
+        "initialProperties": {"apiVersion": "1.3"},
+        "files": [
+            {
+                "name": "main",
+                "type": "lua",
+                "isMain": True,
+                "content": "function QuickApp:onInit() print('IMPORTED v1') end",
+            }
+        ],
+    }
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        api = engine.api
+        device, status = api.dispatch("POST", "/quickApp", fqa)
+        assert status == 201, (device, status)
+        qa_id = device["id"]
+        await asyncio.sleep(0.2)
+        out = capsys.readouterr().out
+        assert "IMPORTED v1" in out
+
+        entry, status = api.dispatch("PUT", f"/quickApp/{qa_id}/files/main", {
+            "name": "main",
+            "type": "lua",
+            "content": "function QuickApp:onInit() print('IMPORTED v2') end",
+        })
+        assert status == 200, (entry, status)
+        await asyncio.sleep(0.3)
+        out = capsys.readouterr().out
+        assert "IMPORTED v2" in out
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_restart_uses_the_live_file_list_after_a_mid_update_delete(
+    tmp_path, capsys
+) -> None:
+    # issue #7 part 2: a PUT followed by a DELETE queues two restarts; the
+    # first snapshot still names the deleted file and its stale load used
+    # to kill the run. The restart now reads the engine's live list.
+    main = tmp_path / "main.lua"
+    main.write_text(
+        "--%%name:ReproDeleteRestart\n"
+        "--%%type:com.fibaro.binarySwitch\n"
+        "--%%file:a.lua,a\n"
+        "--%%file:b.lua,b\n"
+        "function QuickApp:onInit()\n"
+        "  local id = _FLUA.qaId\n"
+        "  if self:getVariable('updated') == '' then\n"
+        "    self:setVariable('updated', 'yes')\n"
+        "    api.put('/quickApp/' .. id .. '/files/a', "
+        "{ name='a', type='lua', content='A2 = true' })\n"
+        "    api.delete('/quickApp/' .. id .. '/files/b')\n"
+        "  else\n"
+        "    print('BOOT2', A2)\n"
+        "  end\n"
+        "end\n"
+    )
+    a = tmp_path / "a.lua"
+    a.write_text("A2 = false\n")
+    b = tmp_path / "b.lua"
+    b.write_text("B = true\n")
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.load_qa_file(str(main))
+        await asyncio.sleep(0.5)
+        # the restarted QA boots with the UPDATED a and without b — the
+        # stale [a, b] snapshot would have failed to load the unlinked b
+        files, _ = engine.api.dispatch("GET", "/quickApp/5000/files")
+        assert [f["name"] for f in files] == ["main", "a"], files
+        out = capsys.readouterr().out
+        assert "BOOT2 true" in out, out
+    finally:
+        await engine.stop()

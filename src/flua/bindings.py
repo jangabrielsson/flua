@@ -241,6 +241,14 @@ def install_bindings(engine: "LuaEngine") -> None:
     py["getenv"] = engine.env.get
     py["api_remote_mode"] = lambda: engine.hc3 is not None
     py["qa_mode"] = lambda qa_id: engine.qa_mode(int(qa_id))
+
+    def qa_file_entries(qa_id: object) -> object:
+        entries = engine.qa_file_entries(int(qa_id))
+        if entries is None:
+            return None
+        return to_lua_table(lua, engine, entries, "qa_file_entries", int(qa_id))
+
+    py["qa_file_entries"] = qa_file_entries
     py["version"] = lambda: __version__
     py["hostIP"] = local_ip
     py["color_enabled"] = engine.color_enabled

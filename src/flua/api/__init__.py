@@ -600,8 +600,24 @@ class Api:
                 return (entry, 200) if entry is not None else (None, 404)
             if method == "PUT":
                 existing = self._engine.qa_file_get(device_id, name)
-                if existing is not None and existing["isMain"]:
-                    return None, 403  # offline: main lives on the user's disk
+                entry = next(
+                    (
+                        f
+                        for f in (self._engine.qa_file_entries(device_id) or [])
+                        if f["name"] == name
+                    ),
+                    None,
+                )
+                if (
+                    existing is not None
+                    and existing["isMain"]
+                    and entry is not None
+                    and not self._engine.qa_owns_file(entry["path"])
+                ):
+                    # offline: a CLI project's main lives on the user's disk;
+                    # an imported QA's main is flua-owned (issue #7) and is
+                    # updated like on the HC3
+                    return None, 403
                 content = body.get("content") if isinstance(body, dict) else body
                 if not isinstance(content, str):
                     return None, 400
