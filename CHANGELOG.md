@@ -4,6 +4,17 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.213] - 2026-12-04
+
+### Added
+- setTimeout/setInterval take the HC3's optional error callback
+
+### Changed
+- test env.
+
+### Fixed
+- single-file PUT of main for imported QAs + live file list on restart (issue #7)
+
 ## [0.1.212] - 2026-12-04
 
 ### Fixed
