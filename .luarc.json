@@ -16,6 +16,8 @@
       "json",
       "plugin",
       "class",
+      "bit32",
+      "bit",
       "hub",
       "quickApp",
       "setTimeout",
