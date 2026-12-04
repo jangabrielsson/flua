@@ -1,0 +1,77 @@
+# Note: the QA editor workflow — open in editor → edit → run → push
+
+Status: designed and implemented 2026-12-04 (the VS Code QA explorer loop).
+This note records the workflow, the decisions behind it, and the sync
+policy — the "why", for when the flow is touched again.
+
+## The loop
+
+1. **Open in editor** — a QA in the HC3 hub tree (action menu or
+   right-click): cache-or-fetch the `.fqa`, unpack into
+   `<qaWorkspaceRoot>/<name>-<id>` (default `~/flua-workspaces/`), scaffold
+   the workspace with `--tool setup` (`.vscode/launch.json` with the
+   resolved flua interpreter, `.luarc.json`, `AGENTS.md`, `.luals`, the
+   flua skills + agent instructions), write the provenance (hub serial,
+   hub URL, device id, downloaded main hash) to `.flua/qa.json`, and open
+   the folder in a new VS Code window. The folder is deterministic — a
+   second "Open in editor" continues where the last session left off.
+2. **Edit + run** — the ordinary offline loop: F5 against the sim, watch,
+   debugger. Nothing new; the scaffold is what makes it work immediately.
+3. **Save to HC3** — `flua.hub.push` (workspace-scoped): reads the
+   provenance, checks for controller-side edits (below), uploads all files
+   with `--tool updateQA`, and refreshes the stored main hash so the next
+   push only warns about edits the user did not make.
+
+## The sync policy (the triage question)
+
+- **No background sync, no bidirectional sync.** The HC3 has no conflict
+  markers, and silent two-way sync invites clobbering. The loop is two
+  explicit commands: open (HC3 → local) and save (local → HC3).
+- **Controller-side edits are detected, not banned.** The web editor stays
+  usable. Before a push, the extension compares the controller's current
+  main hash (`--tool qaStatus`, sha256 over
+  `/quickApp/{id}/files/main.content`) with the hash recorded at download
+  time; a difference means someone edited the QA on the HC3 and the user is
+  asked before overwriting (`flua.confirmControllerEdits=false` skips it).
+  The tree's "hub newer" badge (modified-timestamp based) is the earlier
+  warning. Bans lose to detection here because banning would break the
+  legitimate quick-fix-from-the-web-UI flow while adding nothing a
+  confirmation does not.
+- **GitHub is orthogonal.** The workspace folder is a plain directory —
+  `git init` and the user's usual flow. The extension never touches git.
+- **Proxy mode** remains the answer for continuous HC3 mirroring; the
+  explicit loop is the primary UX.
+
+## The skills/agent answer
+
+`--tool setup` already ships the full agent surface into a project
+(`AGENTS.md`, `.luarc.json`, `.luals`, `.github/skills` +
+`install-qa-skills.prompt.md`, Copilot instructions) with per-file update
+policies (vendor content refreshes, user edits are kept). "Open in editor"
+just runs it after the unpack — agents that open the folder get the same
+context they get in the flua repo itself. No separate skills-install
+setting was needed; the files are there by default.
+
+## Shape of the implementation
+
+- `vscode/src/hub.ts` — `actionOpenInEditor` / `actionPushToHc3`, the
+  provenance read/write (`.flua/qa.json`), the sha256 comparison, and the
+  quick-pick + `view/item/context` entries. Push uses `execFlua` (awaited)
+  rather than the terminal runner, because the stored hash must refresh
+  after a successful upload.
+- `vscode/package.json` — commands `flua.hub.openInEditor` /
+  `flua.hub.push`; settings `flua.qaWorkspaceRoot` (default
+  `~/flua-workspaces`) and `flua.confirmControllerEdits` (default true).
+- `src/flua/tools/qa_status.py` — the hash source:
+  `{"id", "name", "modified", "mainHash", "ok"}` from `/devices` +
+  `/quickApp/{id}/files/main`; pinned by `tests/test_qa_status.py` against
+  a mock HC3.
+
+## Open choices made
+
+- Workspace root default `~/flua-workspaces/` (user-visible, git-able,
+  survives cache clears) — the old "Download into the open workspace" stays
+  as a secondary action for single-repo workflows.
+- `installSkillsOnOpen` from the draft plan was dropped: `--tool setup`
+  ships the skills files by default, so the extra setting had no work left
+  to do.

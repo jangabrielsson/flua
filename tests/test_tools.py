@@ -50,6 +50,7 @@ def test_registry_discovers_all_tools() -> None:
         "pack",
         "parityCapture",
         "parityCleanup",
+        "qaStatus",
         "setup",
         "state",
         "test",

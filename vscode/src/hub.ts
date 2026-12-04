@@ -1,3 +1,6 @@
+import * as crypto from "crypto";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { QaCache } from "./cache";
@@ -58,6 +61,11 @@ class HubProvider implements vscode.TreeDataProvider<TreeNode> {
    * inside a flua call. View/download stay cache-or-fetch and skip it. */
   hubReachable(): boolean {
     return this.doc?.hub?.reachable === true;
+  }
+
+  /** The active hub's URL (for workspace provenance files). */
+  hubUrl(): string {
+    return this.doc?.hub?.url ?? "";
   }
 
   async fetch(): Promise<void> {
@@ -298,6 +306,184 @@ async function mainLuaFor(
   return findMainLua(picked[0]);
 }
 
+// -- the editor loop: open in editor / save to HC3 ------------------------------
+
+/** Where "Open in editor" puts a QA: <root>/<sanitized-name>-<id>. A
+ * user-visible folder (NOT the globalStorage cache): it must survive for
+ * edit->push loops, and it is the git-able local copy. Deterministic, so
+ * a second open continues where the first left off. */
+function qaWorkspaceRoot(): string {
+  const configured = vscode.workspace
+    .getConfiguration("flua")
+    .get<string>("qaWorkspaceRoot", "");
+  if (configured) {
+    return configured.replace(/^~(?=$|[\/\\])/, os.homedir());
+  }
+  return path.join(os.homedir(), "flua-workspaces");
+}
+
+function editorWorkspaceDir(qa: QaInfo): vscode.Uri {
+  const safe = qa.name.replace(/[^A-Za-z0-9_.-]+/g, "_");
+  return vscode.Uri.file(path.join(qaWorkspaceRoot(), `${safe}-${qa.id}`));
+}
+
+interface QaProvenance {
+  hubSerial: string;
+  hubUrl: string;
+  deviceId: number;
+  name: string;
+  downloadedAt: string;
+  mainHash: string | null;
+  pushedAt?: string;
+}
+
+function provenanceFile(dir: string): string {
+  return path.join(dir, ".flua", "qa.json");
+}
+
+function readProvenance(dir: string): QaProvenance | undefined {
+  try {
+    const doc = JSON.parse(fs.readFileSync(provenanceFile(dir), "utf-8")) as QaProvenance;
+    if (
+      typeof doc.deviceId === "number" &&
+      typeof doc.name === "string" &&
+      typeof doc.hubSerial === "string"
+    ) {
+      return doc;
+    }
+  } catch {
+    /* not a downloaded QA project */
+  }
+  return undefined;
+}
+
+function writeProvenance(dir: string, doc: QaProvenance): void {
+  fs.mkdirSync(path.join(dir, ".flua"), { recursive: true });
+  fs.writeFileSync(provenanceFile(dir), JSON.stringify(doc, null, 2) + "\n");
+}
+
+function sha256File(file: string): string {
+  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+/** Open in editor: cache-or-fetch the .fqa, unpack into the deterministic
+ * workspace dir, scaffold the agent/editor surface (--tool setup), record
+ * the provenance (hub, device id, downloaded main hash) and open the folder
+ * in a new VS Code window. */
+async function actionOpenInEditor(
+  context: vscode.ExtensionContext,
+  provider: HubProvider,
+  qa: QaInfo
+): Promise<void> {
+  const target = editorWorkspaceDir(qa);
+  const fqa = await new QaCache(context).ensure(provider.hubSerial(), qa);
+  if (!fqa) {
+    return;
+  }
+  const flua = fluaExecutable();
+  const unpack = await execFlua(flua, ["--tool", "unpack", fqa.fsPath, "-d", target.fsPath]);
+  if (unpack.code !== 0) {
+    void vscode.window.showWarningMessage(
+      `flua: cannot unpack ${qa.name} — ${unpack.stderr.trim() || unpack.stdout.trim()}`
+    );
+    return;
+  }
+  // scaffold .vscode/.luarc.json/AGENTS.md/skills — the agent surface ships
+  // inside the flua package (per-file update policies; never clobbers user edits)
+  const setup = await execFlua(flua, ["--tool", "setup", target.fsPath]);
+  if (setup.code !== 0) {
+    void vscode.window.showWarningMessage(
+      `flua: unpacked ${qa.name}, but the workspace scaffold failed — ${setup.stderr.trim()}`
+    );
+  }
+  const main = await findMainLua(target);
+  writeProvenance(target.fsPath, {
+    hubSerial: provider.hubSerial(),
+    hubUrl: provider.hubUrl(),
+    deviceId: qa.id,
+    name: qa.name,
+    downloadedAt: new Date().toISOString(),
+    mainHash: main ? sha256File(main.fsPath) : null,
+  });
+  rememberDir(context, provider.hubSerial(), qa.id, target.fsPath, qa.modified);
+  await vscode.commands.executeCommand("vscode.openFolder", target, {
+    forceNewWindow: true,
+  });
+}
+
+/** Save to HC3 (workspace-scoped): the open folder must be a downloaded
+ * QA (.flua/qa.json provenance). Conflict check: when the controller's main
+ * hash differs from the downloaded one, someone edited the controller — ask
+ * before overwriting (skip via flua.confirmControllerEdits). A successful
+ * push refreshes the stored hash, so the NEXT push warns only about edits
+ * the user did not make. */
+async function actionPushToHc3(): Promise<void> {
+  const root = vscode.workspace.workspaceFolders?.[0];
+  if (!root) {
+    void vscode.window.showWarningMessage("flua: open the downloaded QA folder first");
+    return;
+  }
+  const prov = readProvenance(root.uri.fsPath);
+  if (!prov) {
+    void vscode.window.showWarningMessage(
+      "flua: this folder was not opened from the hub explorer (no .flua/qa.json) — " +
+        "use the QA's 'Open in editor' action, or 'Update QA on HC3' from the hub tree"
+    );
+    return;
+  }
+  const main = await findMainLua(root.uri);
+  if (!main) {
+    void vscode.window.showWarningMessage(`flua: no Lua files found for ${prov.name}`);
+    return;
+  }
+  const flua = fluaExecutable();
+  const confirm = vscode.workspace
+    .getConfiguration("flua")
+    .get<boolean>("confirmControllerEdits", true);
+  if (confirm && prov.mainHash) {
+    const status = await execFlua(flua, ["--tool", "qaStatus", String(prov.deviceId)]);
+    if (status.code === 0) {
+      try {
+        const doc = JSON.parse(status.stdout) as { mainHash?: string; ok?: boolean };
+        if (doc.ok && doc.mainHash && doc.mainHash !== prov.mainHash) {
+          const pick = await vscode.window.showWarningMessage(
+            `The controller copy of ${prov.name} (${prov.deviceId}) changed since download — ` +
+              "overwrite it with the local version?",
+            { modal: true },
+            "Overwrite",
+            "Cancel"
+          );
+          if (pick !== "Overwrite") {
+            return;
+          }
+        }
+      } catch {
+        /* unparseable qaStatus output: proceed, updateQA reports the truth */
+      }
+    }
+  }
+  const res = await execFlua(
+    flua,
+    ["--tool", "updateQA", String(prov.deviceId), main.fsPath],
+    root.uri.fsPath
+  );
+  if (res.code !== 0) {
+    const tail = (res.stderr.trim() || res.stdout.trim()).split("\n").slice(-3).join(" ");
+    void vscode.window.showWarningMessage(`flua: update failed — ${tail}`);
+    return;
+  }
+  // the controller now matches the local main: refresh the stored hash so
+  // the next push warns only about edits the user did not make
+  writeProvenance(root.uri.fsPath, {
+    ...prov,
+    mainHash: sha256File(main.fsPath),
+    pushedAt: new Date().toISOString(),
+  });
+  void vscode.window.showInformationMessage(
+    `flua: ${prov.name} (${prov.deviceId}) updated on the HC3`
+  );
+}
+
 function viewerPort(): number {
   return vscode.workspace.getConfiguration("flua").get<number>("viewerPort", 8090);
 }
@@ -484,8 +670,10 @@ function registerCommands(
       void withQa(provider, qa, async (q) => {
         const dir = knownDir(context, provider.hubSerial(), q.id);
         const labels = [
+          { label: "Open in editor (new window)", detail: dir ? `reopen ${dir}` : "download + unpack + scaffold, then open" },
           { label: "View (.fqa)", detail: "open in the flua package editor (cached)" },
-          { label: "Download", detail: dir ? `into ${dir}` : "download + unpack into the workspace" },
+          { label: "Download", detail: dir ? `into ${dir}` : "download + unpack into the open workspace" },
+          { label: "Save to HC3 (push)", detail: "upload the local copy back to the controller" },
           { label: "Update (upload local changes)" },
           { label: "Run (UI)" },
           { label: "Pack into .fqa" },
@@ -499,8 +687,12 @@ function registerCommands(
         }
         if (picked.label === "View (.fqa)") {
           await viewFqa(context, provider, q);
+        } else if (picked.label.startsWith("Open in editor")) {
+          await actionOpenInEditor(context, provider, q);
         } else if (picked.label === "Download") {
           await downloadForEdit(context, provider, q);
+        } else if (picked.label.startsWith("Save to HC3")) {
+          await actionPushToHc3();
         } else if (picked.label.startsWith("Update")) {
           await actionUpdate(context, provider, q);
         } else if (picked.label === "Run (UI)") {
@@ -517,6 +709,12 @@ function registerCommands(
     vscode.commands.registerCommand("flua.hub.download", (qa?: QaInfo) =>
       void withQa(provider, qa, (q) => downloadForEdit(context, provider, q))
     ),
+
+    vscode.commands.registerCommand("flua.hub.openInEditor", (qa?: QaInfo) =>
+      void withQa(provider, qa, (q) => actionOpenInEditor(context, provider, q))
+    ),
+
+    vscode.commands.registerCommand("flua.hub.push", () => void actionPushToHc3()),
 
     vscode.commands.registerCommand("flua.hub.view", (qa?: QaInfo) =>
       void withQa(provider, qa, (q) => viewFqa(context, provider, q))

@@ -520,6 +520,10 @@
         "help": "list and remove flua_p_* parity artifacts left on an HC3"
       },
       {
+        "name": "qaStatus",
+        "help": "a QA's hub-side state (modified timestamp + main hash) as one JSON document"
+      },
+      {
         "name": "setup",
         "help": "scaffold a QA project: .vscode configs + agent files (per-file policies; -f overrides)"
       },

@@ -82,6 +82,16 @@
           ],
           "default": "onSave",
           "description": "When to refresh the house data behind completions: on every Lua save (throttled) or only via the Flua: Refresh house command."
+        },
+        "flua.qaWorkspaceRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Where 'Open QA in editor' puts downloaded QAs: <root>/<name>-<id>. Empty = ~/flua-workspaces. A user-visible folder (not the VS Code cache), so edit->push loops survive restarts and it can be a git repository."
+        },
+        "flua.confirmControllerEdits": {
+          "type": "boolean",
+          "default": true,
+          "description": "Before 'Save to HC3', compare the controller's main file with the downloaded copy: if someone edited it on the HC3 (web editor, another machine), ask before overwriting."
         }
       }
     },
@@ -204,6 +214,14 @@
         "title": "Flua: Download QA"
       },
       {
+        "command": "flua.hub.openInEditor",
+        "title": "Flua: Open QA in editor"
+      },
+      {
+        "command": "flua.hub.push",
+        "title": "Flua: Save to HC3"
+      },
+      {
         "command": "flua.hub.view",
         "title": "Flua: View QA (.fqa)"
       },
@@ -276,6 +294,23 @@
           "command": "flua.runWatch",
           "when": "resourceExtname == .lua",
           "group": "1_run@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "flua.hub.openInEditor",
+          "when": "view == flua.hub && viewItem == fluaQa",
+          "group": "1_editor@1"
+        },
+        {
+          "command": "flua.hub.push",
+          "when": "view == flua.hub && viewItem == fluaQa",
+          "group": "1_editor@2"
+        },
+        {
+          "command": "flua.hub.update",
+          "when": "view == flua.hub && viewItem == fluaQa",
+          "group": "1_editor@3"
         }
       ],
       "explorer/context": [

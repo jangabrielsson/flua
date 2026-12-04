@@ -188,6 +188,35 @@ virtual-time suspension, same QA-only restriction.
 
 ## VS Code setup
 
+### The QA explorer loop (download → edit → run → push)
+
+The HC3 hub tree (the flua activity-bar view) is the front door for a QA
+that lives on the controller. **Open in editor** (a QA's action menu, or
+right-click): the extension downloads the `.fqa` (cache-or-fetch), unpacks
+it into `<qaWorkspaceRoot>/<name>-<id>` (default `~/flua-workspaces/` — a
+user-visible folder, not the VS Code cache), scaffolds the workspace
+(`--tool setup`: `.vscode/launch.json` with the resolved flua interpreter,
+`.luarc.json`, `AGENTS.md`, `.luals`, the flua skills and agent
+instructions), records the provenance (hub, device id, downloaded main
+hash) in `.flua/qa.json`, and opens the folder in a new VS Code window.
+Re-opening the same QA continues in the existing folder.
+
+In that window the whole offline loop works unchanged: F5 runs against the
+sim, edit, re-run — and when the QA is ready, **Save to HC3** pushes it
+back (`--tool updateQA`, all files at once). The push is a deliberate act:
+- **no background sync** — the controller has no conflict markers, and
+  silent two-way sync invites clobbering. The loop is two explicit
+  commands: open (HC3 → local) and save (local → HC3).
+- **controller-side edits are detected, not banned**: before the upload,
+  the extension compares the controller's current main hash (`--tool
+  qaStatus`) with the hash at download time. If someone edited the QA in
+  the web UI (or from another machine), you are asked before overwriting
+  (`flua.confirmControllerEdits=false` skips the check). The tree's
+  "hub newer" badge flags the same situation up front.
+- GitHub stays outside the extension: the folder is a plain directory —
+  `git init` it and use your usual git flow. For continuous HC3 mirroring
+  instead, proxy mode is the existing answer.
+
 The repo ships `.vscode/launch.json` with five configurations (the
 `--tool setup` template has the same five, with the debug interpreter
 resolved to flua's **absolute path** — VS Code doesn't inherit the shell's
@@ -515,6 +544,7 @@ hub-aware completions) and give agents/scripts the same JSON:
 
 ```bash
 flua --tool hubList                 # hub info + the hub's QuickApps (ids, names, types, rooms)
+flua --tool qaStatus 57             # one QA's hub-side state: modified + sha256 of its main file
 flua --tool house                   # devices/globals/scenes/customEvents — from the hub
 flua --tool house --db house.json   # ...or from a seed/db file (the simulated house)
 ```
@@ -522,7 +552,10 @@ flua --tool house --db house.json   # ...or from a seed/db file (the simulated h
 `hubList` needs HC3 credentials (the `.env` chain) and prints
 `{"hub": {...}, "qas": [...]}` — QAs keyed by id, rooms resolved by name,
 and each QA's `modified` timestamp (the extension cache's freshness
-signal). `house` resolves the same priority the extension needs: HC3
+signal). `qaStatus` prints `{"id", "name", "modified", "mainHash", "ok"}` —
+the main-hash matches the one the extension computes over a downloaded
+project's main file, so the two sides detect controller-side edits before
+an upload. `house` resolves the same priority the extension needs: HC3
 credentials first, else `--db`, else an honest empty house (a QA-only run
 has none). Both print one JSON document on stdout; the shape is the
 contract the extension and MCP clients consume.

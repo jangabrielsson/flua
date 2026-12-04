@@ -195,6 +195,32 @@ and <code>__fibaroUseAsyncHandler</code>. <code>__fibaroSleep(ms)</code> (the HC
 that its <code>fibaro.sleep</code> wraps) is an alias of <code>fibaro.sleep</code> — same
 virtual-time suspension, same QA-only restriction.</p>
 <h2 id="vs-code-setup">VS Code setup</h2>
+<h3 id="the-qa-explorer-loop-download--edit--run--push">The QA explorer loop (download → edit → run → push)</h3>
+<p>The HC3 hub tree (the flua activity-bar view) is the front door for a QA
+that lives on the controller. <strong>Open in editor</strong> (a QA's action menu, or
+right-click): the extension downloads the <code>.fqa</code> (cache-or-fetch), unpacks
+it into <code>&lt;qaWorkspaceRoot&gt;/&lt;name&gt;-&lt;id&gt;</code> (default <code>~/flua-workspaces/</code> — a
+user-visible folder, not the VS Code cache), scaffolds the workspace
+(<code>--tool setup</code>: <code>.vscode/launch.json</code> with the resolved flua interpreter,
+<code>.luarc.json</code>, <code>AGENTS.md</code>, <code>.luals</code>, the flua skills and agent
+instructions), records the provenance (hub, device id, downloaded main
+hash) in <code>.flua/qa.json</code>, and opens the folder in a new VS Code window.
+Re-opening the same QA continues in the existing folder.</p>
+<p>In that window the whole offline loop works unchanged: F5 runs against the
+sim, edit, re-run — and when the QA is ready, <strong>Save to HC3</strong> pushes it
+back (<code>--tool updateQA</code>, all files at once). The push is a deliberate act:
+- <strong>no background sync</strong> — the controller has no conflict markers, and
+  silent two-way sync invites clobbering. The loop is two explicit
+  commands: open (HC3 → local) and save (local → HC3).
+- <strong>controller-side edits are detected, not banned</strong>: before the upload,
+  the extension compares the controller's current main hash (<code>--tool
+  qaStatus</code>) with the hash at download time. If someone edited the QA in
+  the web UI (or from another machine), you are asked before overwriting
+  (<code>flua.confirmControllerEdits=false</code> skips the check). The tree's
+  "hub newer" badge flags the same situation up front.
+- GitHub stays outside the extension: the folder is a plain directory —
+  <code>git init</code> it and use your usual git flow. For continuous HC3 mirroring
+  instead, proxy mode is the existing answer.</p>
 <p>The repo ships <code>.vscode/launch.json</code> with five configurations (the
 <code>--tool setup</code> template has the same five, with the debug interpreter
 resolved to flua's <strong>absolute path</strong> — VS Code doesn't inherit the shell's
@@ -613,13 +639,17 @@ print(scan_tree(engine.api.state))   # {&quot;aliases&quot;: [{&quot;paths&quot;
 <p>Two data tools feed the VS Code extension (the HC3 hub tree and the
 hub-aware completions) and give agents/scripts the same JSON:</p>
 <pre><code class="language-bash">flua --tool hubList                 # hub info + the hub's QuickApps (ids, names, types, rooms)
+flua --tool qaStatus 57             # one QA's hub-side state: modified + sha256 of its main file
 flua --tool house                   # devices/globals/scenes/customEvents — from the hub
 flua --tool house --db house.json   # ...or from a seed/db file (the simulated house)
 </code></pre>
 <p><code>hubList</code> needs HC3 credentials (the <code>.env</code> chain) and prints
 <code>{"hub": {...}, "qas": [...]}</code> — QAs keyed by id, rooms resolved by name,
 and each QA's <code>modified</code> timestamp (the extension cache's freshness
-signal). <code>house</code> resolves the same priority the extension needs: HC3
+signal). <code>qaStatus</code> prints <code>{"id", "name", "modified", "mainHash", "ok"}</code> —
+the main-hash matches the one the extension computes over a downloaded
+project's main file, so the two sides detect controller-side edits before
+an upload. <code>house</code> resolves the same priority the extension needs: HC3
 credentials first, else <code>--db</code>, else an honest empty house (a QA-only run
 has none). Both print one JSON document on stdout; the shape is the
 contract the extension and MCP clients consume.</p>

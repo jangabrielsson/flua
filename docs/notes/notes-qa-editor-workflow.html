@@ -1,0 +1,109 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Note: the QA editor workflow — open in editor → edit → run → push</title>
+<style>
+  body { font-family: var(--vscode-font-family, -apple-system, "Segoe UI", system-ui, sans-serif);
+         max-width: 52rem; margin: 2rem auto; padding: 0 1rem;
+         background: var(--vscode-editor-background, #fff);
+         color: var(--vscode-editor-foreground, #1c2b3a);
+         line-height: 1.55; }
+  h1, h2, h3, h4 { color: var(--vscode-textLink-foreground, #003a70); font-weight: 600; }
+  h2 { border-bottom: 1px solid var(--vscode-panel-border, #dce6ee);
+       padding-bottom: .3rem; margin-top: 2rem; }
+  code { font-family: var(--vscode-editor-font-family, ui-monospace,
+               SFMono-Regular, Menlo, monospace);
+         background: var(--vscode-textCodeBlock-background, #f2f4f6);
+         padding: .15em .35em; border-radius: 4px; font-size: 90%; }
+  pre { background: var(--vscode-textCodeBlock-background, #f2f4f6);
+        padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; max-width: 100%; }
+  th, td { border: 1px solid var(--vscode-panel-border, #dce6ee);
+           padding: .35rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--vscode-textCodeBlock-background, #f2f4f6); }
+  a { color: var(--vscode-textLink-foreground, #0a6cff); text-decoration: none; }
+  blockquote { border-left: 3px solid var(--vscode-panel-border, #dce6ee);
+               margin: 1rem 0; padding: .1rem 1rem;
+               color: var(--vscode-descriptionForeground, #5b6b7a); }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>
+<h1 id="note-the-qa-editor-workflow--open-in-editor--edit--run--push">Note: the QA editor workflow — open in editor → edit → run → push</h1>
+<p>Status: designed and implemented 2026-12-04 (the VS Code QA explorer loop).
+This note records the workflow, the decisions behind it, and the sync
+policy — the "why", for when the flow is touched again.</p>
+<h2 id="the-loop">The loop</h2>
+<ol>
+<li><strong>Open in editor</strong> — a QA in the HC3 hub tree (action menu or
+   right-click): cache-or-fetch the <code>.fqa</code>, unpack into
+   <code>&lt;qaWorkspaceRoot&gt;/&lt;name&gt;-&lt;id&gt;</code> (default <code>~/flua-workspaces/</code>), scaffold
+   the workspace with <code>--tool setup</code> (<code>.vscode/launch.json</code> with the
+   resolved flua interpreter, <code>.luarc.json</code>, <code>AGENTS.md</code>, <code>.luals</code>, the
+   flua skills + agent instructions), write the provenance (hub serial,
+   hub URL, device id, downloaded main hash) to <code>.flua/qa.json</code>, and open
+   the folder in a new VS Code window. The folder is deterministic — a
+   second "Open in editor" continues where the last session left off.</li>
+<li><strong>Edit + run</strong> — the ordinary offline loop: F5 against the sim, watch,
+   debugger. Nothing new; the scaffold is what makes it work immediately.</li>
+<li><strong>Save to HC3</strong> — <code>flua.hub.push</code> (workspace-scoped): reads the
+   provenance, checks for controller-side edits (below), uploads all files
+   with <code>--tool updateQA</code>, and refreshes the stored main hash so the next
+   push only warns about edits the user did not make.</li>
+</ol>
+<h2 id="the-sync-policy-the-triage-question">The sync policy (the triage question)</h2>
+<ul>
+<li><strong>No background sync, no bidirectional sync.</strong> The HC3 has no conflict
+  markers, and silent two-way sync invites clobbering. The loop is two
+  explicit commands: open (HC3 → local) and save (local → HC3).</li>
+<li><strong>Controller-side edits are detected, not banned.</strong> The web editor stays
+  usable. Before a push, the extension compares the controller's current
+  main hash (<code>--tool qaStatus</code>, sha256 over
+  <code>/quickApp/{id}/files/main.content</code>) with the hash recorded at download
+  time; a difference means someone edited the QA on the HC3 and the user is
+  asked before overwriting (<code>flua.confirmControllerEdits=false</code> skips it).
+  The tree's "hub newer" badge (modified-timestamp based) is the earlier
+  warning. Bans lose to detection here because banning would break the
+  legitimate quick-fix-from-the-web-UI flow while adding nothing a
+  confirmation does not.</li>
+<li><strong>GitHub is orthogonal.</strong> The workspace folder is a plain directory —
+  <code>git init</code> and the user's usual flow. The extension never touches git.</li>
+<li><strong>Proxy mode</strong> remains the answer for continuous HC3 mirroring; the
+  explicit loop is the primary UX.</li>
+</ul>
+<h2 id="the-skillsagent-answer">The skills/agent answer</h2>
+<p><code>--tool setup</code> already ships the full agent surface into a project
+(<code>AGENTS.md</code>, <code>.luarc.json</code>, <code>.luals</code>, <code>.github/skills</code> +
+<code>install-qa-skills.prompt.md</code>, Copilot instructions) with per-file update
+policies (vendor content refreshes, user edits are kept). "Open in editor"
+just runs it after the unpack — agents that open the folder get the same
+context they get in the flua repo itself. No separate skills-install
+setting was needed; the files are there by default.</p>
+<h2 id="shape-of-the-implementation">Shape of the implementation</h2>
+<ul>
+<li><code>vscode/src/hub.ts</code> — <code>actionOpenInEditor</code> / <code>actionPushToHc3</code>, the
+  provenance read/write (<code>.flua/qa.json</code>), the sha256 comparison, and the
+  quick-pick + <code>view/item/context</code> entries. Push uses <code>execFlua</code> (awaited)
+  rather than the terminal runner, because the stored hash must refresh
+  after a successful upload.</li>
+<li><code>vscode/package.json</code> — commands <code>flua.hub.openInEditor</code> /
+  <code>flua.hub.push</code>; settings <code>flua.qaWorkspaceRoot</code> (default
+  <code>~/flua-workspaces</code>) and <code>flua.confirmControllerEdits</code> (default true).</li>
+<li><code>src/flua/tools/qa_status.py</code> — the hash source:
+  <code>{"id", "name", "modified", "mainHash", "ok"}</code> from <code>/devices</code> +
+  <code>/quickApp/{id}/files/main</code>; pinned by <code>tests/test_qa_status.py</code> against
+  a mock HC3.</li>
+</ul>
+<h2 id="open-choices-made">Open choices made</h2>
+<ul>
+<li>Workspace root default <code>~/flua-workspaces/</code> (user-visible, git-able,
+  survives cache clears) — the old "Download into the open workspace" stays
+  as a secondary action for single-repo workflows.</li>
+<li><code>installSkillsOnOpen</code> from the draft plan was dropped: <code>--tool setup</code>
+  ships the skills files by default, so the extra setting had no work left
+  to do.</li>
+</ul>
+</body>
+</html>
