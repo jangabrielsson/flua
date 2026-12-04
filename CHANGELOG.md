@@ -4,6 +4,11 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.212] - 2026-12-04
+
+### Fixed
+- ws keepalive settings made before connect() are applied, not dropped (issue #6)
+
 ## [0.1.211] - 2026-12-03
 
 ### Added
