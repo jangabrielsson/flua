@@ -20,6 +20,8 @@ for k,v in pairs(_G) do
   end
 end
 
+print("UTF8",type(utf8))
+print("BIT32",type(bit32))
 function QuickApp:onInit()
   print("OK")
 end
