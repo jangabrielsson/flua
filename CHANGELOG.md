@@ -4,6 +4,14 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.217] - 2026-12-05
+
+### Changed
+- export: strip the generated unpack envelope — controller files stay byte-stable
+- vscode: the deviceId pin lives in the HEADER — below-EOH directives are inert for flua
+- setup: vendor-set policy for launch.json — migrate old scaffolds, keep custom configs
+- vscode: deviceId pin on download + mobdebug-only launch.json in the setup template
+
 ## [0.1.216] - 2026-12-04
 
 ### Added
