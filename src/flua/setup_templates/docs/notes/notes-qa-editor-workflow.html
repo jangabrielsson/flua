@@ -98,7 +98,10 @@ setting was needed; the files are there by default.</p>
   divider — exactly what qa_export uploads: the unpack envelope is marked
   <code>--%%flua-envelope:true</code> and stripped back off on export, so
   download-&gt;edit-&gt;upload cycles keep the controller's files byte-stable
-  (pinned by test_export_strips_the_generated_unpack_envelope).</li>
+  (pinned by test_export_strips_the_generated_unpack_envelope). The
+  envelope itself carries the <code>--%%deviceId</code>/<code>--%%qaFile</code> pins:
+  "Open in editor" unpacks with <code>--tool unpack --device-id &lt;id&gt;</code> (the
+  downloadQA convention), so the id never needs extension-side injection.</li>
 <li><code>vscode/package.json</code> — commands <code>flua.hub.openInEditor</code> /
   <code>flua.hub.push</code>; settings <code>flua.qaWorkspaceRoot</code> (default
   <code>~/flua-workspaces</code>) and <code>flua.confirmControllerEdits</code> (default true).</li>

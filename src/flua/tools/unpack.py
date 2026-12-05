@@ -24,6 +24,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--directory",
         help="the project directory (default: the QA's name, sanitized)",
     )
+    parser.add_argument(
+        "--device-id",
+        type=int,
+        help="the HC3 device id: stamps the envelope and each file with "
+        "--%%deviceId/--%%qaFile metadata (the downloadQA convention) and "
+        "names files <QA>_<file>_<id>.lua",
+    )
 
 
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -38,7 +45,7 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error("fqa file must contain a JSON object")
     directory = args.directory or Path(str(fqa.get("name") or "quickapp")).name
     os.makedirs(directory, exist_ok=True)
-    main_path, err = LuaEngine().fqa_to_files(fqa, directory)
+    main_path, err = LuaEngine().fqa_to_files(fqa, directory, device_id=args.device_id)
     if err is not None:
         parser.error(f"cannot unpack: {err}")
     print(f"unpacked to {directory}/ (main: {main_path})")

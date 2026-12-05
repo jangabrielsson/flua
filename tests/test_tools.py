@@ -3099,3 +3099,44 @@ def test_setup_migrates_vendor_launch_json_but_keeps_custom_configs(tmp_path, ca
     assert module.run(parser, parser.parse_args([str(tmp_path)])) == 0
     assert "kept .vscode/launch.json" in capsys.readouterr().out
     assert "My custom config" in launch.read_text()
+
+
+def test_unpack_device_id_stamps_the_envelope(tmp_path, capsys) -> None:
+    # --tool unpack --device-id N: the downloadQA convention — the envelope
+    # carries --%%deviceId/--%%qaFile and files are named <QA>_<file>_<id>.lua
+    module = tools._TOOLS["unpack"]
+    parser = argparse.ArgumentParser()
+    module.add_arguments(parser)
+    fqa_path = tmp_path / "packed.fqa"
+    fqa_path.write_text(
+        json.dumps(
+            {
+                "name": "MyQA",
+                "type": "com.fibaro.binarySwitch",
+                "apiVersion": "1.3",
+                "initialProperties": {},
+                "files": [
+                    {"name": "main", "isMain": True, "type": "lua",
+                     "content": "function QuickApp:onInit() end\n"},
+                    {"name": "lib", "type": "lua", "content": "L = true\n"},
+                ],
+            }
+        )
+    )
+    assert (
+        module.run(
+            parser,
+            parser.parse_args([str(fqa_path), "-d", str(tmp_path), "--device-id", "100"]),
+        )
+        == 0
+    )
+    out = tmp_path / "MyQA_main_100.lua"
+    assert out.exists()
+    text = out.read_text()
+    assert "--%%flua-envelope:true" in text
+    assert "--%%deviceId:100" in text
+    assert "--%%qaFile:main" in text
+    lib = tmp_path / "MyQA_lib_100.lua"
+    assert lib.read_text().startswith(
+        "--%%flua-envelope:true\n--%%deviceId:100\n--%%qaFile:lib\n"
+    )

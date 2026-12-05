@@ -272,14 +272,21 @@ function knownDir(
   return projectEntry(context, hubSerial, id)?.dir;
 }
 
-/** The QA's main Lua file in a downloaded project: the first top-level .lua. */
+/** The QA's main Lua file in a downloaded project: the file matching
+ * the unpack naming (<prefix>_main[_<id>].lua or main.lua) — extras like
+ * <prefix>_foo[_<id>].lua sort before it alphabetically, so "first .lua"
+ * is not deterministic enough. */
 async function findMainLua(dir: vscode.Uri): Promise<vscode.Uri | undefined> {
   const files = await vscode.workspace.findFiles(
     new vscode.RelativePattern(dir, "*.lua"),
     null,
     50
   );
-  return files[0];
+  return (
+    files.find((f) => /(^|[\/])[A-Za-z0-9_.-]*_main(_[0-9]+)?\.lua$/.test(f.fsPath)) ??
+    files.find((f) => /(^|[\/])main\.lua$/.test(f.fsPath)) ??
+    files[0]
+  );
 }
 
 async function mainLuaFor(
@@ -389,27 +396,6 @@ function controllerContent(file: string): string {
   return rest.replace(/^(?:[ \t]*\r?\n)+/, "");
 }
 
-/** The line index where the EOH divider starts (flua parses --%%
- * directives ONLY above it — below it they are inert for the tooling). */
-function eohIndex(text: string): number {
-  const match = text.match(/^--\s+-+\s*EOH\s*-+\s*$/m);
-  return match?.index ?? text.length;
-}
-
-/** The downloaded main gets a --%%deviceId directive in its HEADER (above
- * the EOH divider — the only place flua parses directives), when the
- * header lacks one. A deviceId in the QA's own file header below EOH is
- * inert for flua and does not count; the directive is a Lua comment, so
- * the HC3 ignores it. */
-function ensureDeviceIdDirective(main: vscode.Uri, id: number): void {
-  const text = fs.readFileSync(main.fsPath, "utf-8");
-  const header = text.slice(0, eohIndex(text));
-  if (/^--%%\s*deviceId\s*:/m.test(header)) {
-    return;
-  }
-  fs.writeFileSync(main.fsPath, `--%%deviceId:${id}\n${text}`, "utf-8");
-}
-
 /** Open in editor: cache-or-fetch the .fqa, unpack into the deterministic
  * workspace dir, scaffold the agent/editor surface (--tool setup), record
  * the provenance (hub, device id, downloaded main hash) and open the folder
@@ -425,7 +411,9 @@ async function actionOpenInEditor(
     return;
   }
   const flua = fluaExecutable();
-  const unpack = await execFlua(flua, ["--tool", "unpack", fqa.fsPath, "-d", target.fsPath]);
+  const unpack = await execFlua(flua, [
+    "--tool", "unpack", fqa.fsPath, "-d", target.fsPath, "--device-id", String(qa.id),
+  ]);
   if (unpack.code !== 0) {
     void vscode.window.showWarningMessage(
       `flua: cannot unpack ${qa.name} — ${unpack.stderr.trim() || unpack.stdout.trim()}`
@@ -442,8 +430,6 @@ async function actionOpenInEditor(
   }
   const main = await findMainLua(target);
   if (main) {
-    const controllerHash = sha256Text(controllerContent(main.fsPath));
-    ensureDeviceIdDirective(main, qa.id);
     writeProvenance(target.fsPath, {
       hubSerial: provider.hubSerial(),
       hubUrl: provider.hubUrl(),
@@ -451,7 +437,7 @@ async function actionOpenInEditor(
       name: qa.name,
       downloadedAt: new Date().toISOString(),
       mainHash: sha256File(main.fsPath),
-      controllerMainHash: controllerHash,
+      controllerMainHash: sha256Text(controllerContent(main.fsPath)),
     });
   } else {
     writeProvenance(target.fsPath, {
