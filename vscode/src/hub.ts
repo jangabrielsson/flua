@@ -368,7 +368,25 @@ function writeProvenance(dir: string, doc: QaProvenance): void {
 }
 
 function sha256File(file: string): string {
-  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  return sha256Text(fs.readFileSync(file, "utf-8"));
+}
+
+function sha256Text(text: string): string {
+  return crypto.createHash("sha256").update(text).digest("hex");
+}
+
+/** The controller's file content: everything below the first EOH divider
+ * (minus following blank lines) — exactly what qa_export uploads (the
+ * envelope is local run-config and is stripped back off). Without an EOH
+ * divider the whole file is the content. */
+function controllerContent(file: string): string {
+  const text = fs.readFileSync(file, "utf-8");
+  const match = text.match(/^--\s+-+\s*EOH\s*-+\s*$/m);
+  if (!match || match.index === undefined) {
+    return text;
+  }
+  const rest = text.slice(match.index + match[0].length);
+  return rest.replace(/^(?:[ \t]*\r?\n)+/, "");
 }
 
 /** The line index where the EOH divider starts (flua parses --%%
@@ -424,7 +442,7 @@ async function actionOpenInEditor(
   }
   const main = await findMainLua(target);
   if (main) {
-    const controllerHash = sha256File(main.fsPath);
+    const controllerHash = sha256Text(controllerContent(main.fsPath));
     ensureDeviceIdDirective(main, qa.id);
     writeProvenance(target.fsPath, {
       hubSerial: provider.hubSerial(),
@@ -513,13 +531,14 @@ async function actionPushToHc3(): Promise<void> {
     void vscode.window.showWarningMessage(`flua: update failed — ${tail}`);
     return;
   }
-  // the controller now matches the local main: refresh the stored hashes
-  // so the next push warns only about edits the user did not make
+  // the controller now matches the uploaded content (the file below EOH):
+  // refresh the stored hashes so the next push warns only about edits the
+  // user did not make
   const localHash = sha256File(main.fsPath);
   writeProvenance(root.uri.fsPath, {
     ...prov,
     mainHash: localHash,
-    controllerMainHash: localHash,
+    controllerMainHash: sha256Text(controllerContent(main.fsPath)),
     pushedAt: new Date().toISOString(),
   });
   void vscode.window.showInformationMessage(

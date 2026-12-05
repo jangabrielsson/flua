@@ -723,6 +723,9 @@ KNOWN_DIRECTIVES = frozenset(
         "fqafiles",  # internal: .fqa unpack headers mark their file lines so
         # the HC3-editor name rule (declared names) does not reject
         # package-carried names flua must be able to open
+        "flua-envelope",  # internal: marks a generated unpack envelope — qa_export
+        # strips it back off so controller files stay byte-stable across
+        # download->edit->upload cycles
         "mode",
         "offline",  # legacy alias for --%%mode:offline
         "proxy",  # legacy alias for --%%mode:proxy

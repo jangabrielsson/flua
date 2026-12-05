@@ -65,7 +65,11 @@ setting was needed; the files are there by default.
   `updateQA`/`uploadFile` tooling knows the id without asking; the
   provenance records BOTH the controller hash at download and the local
   (post-injection) hash so the injected line itself never triggers the
-  conflict warning.
+  conflict warning. The controller-side hash is the file BELOW the EOH
+  divider — exactly what qa_export uploads: the unpack envelope is marked
+  `--%%flua-envelope:true` and stripped back off on export, so
+  download->edit->upload cycles keep the controller's files byte-stable
+  (pinned by test_export_strips_the_generated_unpack_envelope).
 - `vscode/package.json` — commands `flua.hub.openInEditor` /
   `flua.hub.push`; settings `flua.qaWorkspaceRoot` (default
   `~/flua-workspaces`) and `flua.confirmControllerEdits` (default true).

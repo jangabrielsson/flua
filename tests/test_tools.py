@@ -518,8 +518,12 @@ def test_download_qa_writes_file_metadata(tmp_path, monkeypatch, capsys) -> None
         main = (project / "MyQA_main_100.lua").read_text()
         assert "--%%deviceId:100" in main
         assert "--%%qaFile:main" in main
+        assert "--%%flua-envelope:true" in main
         lib = (project / "MyQA_lib_100.lua").read_text()
-        assert lib.startswith("--%%deviceId:100\n--%%qaFile:lib\n")
+        # extras carry the marker first, then the metadata qa_export strips back off
+        assert lib.startswith(
+            "--%%flua-envelope:true\n--%%deviceId:100\n--%%qaFile:lib\n"
+        )
         assert "function helper() return 1 end" in lib
     finally:
         server.shutdown()

@@ -1901,7 +1901,12 @@ class LuaEngine:
                     "name": f["name"],
                     "isMain": f["isMain"],
                     "isOpen": False,
-                    "content": f["source"],
+                    # downloaded projects carry a generated unpack envelope
+                    # (--%%flua-envelope marker): it is LOCAL run-config —
+                    # strip it so the controller's files stay byte-stable
+                    # across download->edit->upload cycles. Hand-written
+                    # files have no marker and pass through verbatim.
+                    "content": LuaEngine._strip_envelope(f["source"], bool(f["isMain"])),
                 }
                 for f in info["files"]
             ],
@@ -2042,8 +2047,11 @@ class LuaEngine:
             content = str(entry.get("content") or "")
             if device_id is not None:
                 # downloaded-file metadata: --tool uploadFile reads it to push
-                # this file back to its QA on the HC3 (comments there)
+                # this file back to its QA on the HC3 (comments there). The
+                # envelope marker lets qa_export strip this block back off
+                # (round trips stay byte-stable on the controller)
                 content = (
+                    f"--%%flua-envelope:true\n"
                     f"--%%{DEVICE_ID_DIRECTIVE}:{device_id}\n"
                     f"--%%{QA_FILE_DIRECTIVE}:{name}\n" + content
                 )
@@ -2057,6 +2065,7 @@ class LuaEngine:
         # (>=3 chars, identifier-like) applies to AUTHOR-declared names —
         # packages may carry any name the HC3 accepted, and flua must open them
         header.append("--%%fqafiles:true")
+        header.insert(0, "--%%flua-envelope:true")
         header.append("-- --------------- EOH ---------------")
         content = str(main.get("content") or "")
         if strip_header:
@@ -2083,6 +2092,51 @@ class LuaEngine:
             else:
                 break
         return "\n".join(lines)
+
+    @staticmethod
+    def _strip_envelope(source: str, is_main: bool) -> str:
+        """Remove a generated unpack envelope (marker --%%flua-envelope:true
+        in the leading comment block). For the main, everything through the
+        first EOH divider + following blank lines; for extras, the leading
+        marker/deviceId/qaFile metadata lines. Files without the marker are
+        hand-written and pass through byte-verbatim."""
+        lines = source.splitlines()
+        # the marker must sit in the LEADING comment block (before code)
+        leading: list[str] = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("--"):
+                leading.append(stripped)
+                continue
+            break
+        if "--%%flua-envelope:true" not in leading:
+            return source
+        if is_main:
+            start = 0
+            for i, line in enumerate(lines):
+                if _is_eoh(line.strip()):
+                    start = i + 1
+                    break
+            while start < len(lines) and not lines[start].strip():
+                start += 1
+            result = "\n".join(lines[start:])
+        else:
+            start = 0
+            while start < len(lines):
+                stripped = lines[start].strip()
+                if (
+                    stripped.startswith("--%%flua-envelope:")
+                    or stripped.startswith(f"--%%{DEVICE_ID_DIRECTIVE}:")
+                    or stripped.startswith(f"--%%{QA_FILE_DIRECTIVE}:")
+                ):
+                    start += 1
+                    continue
+                break
+            result = "\n".join(lines[start:])
+        # byte-verbatim: a trailing newline in the controller file survives
+        if result and source.endswith("\n"):
+            result += "\n"
+        return result
 
     # -- QA directory -----------------------------------------------------------
 
