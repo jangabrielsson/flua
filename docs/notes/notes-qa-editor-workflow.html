@@ -87,7 +87,12 @@ setting was needed; the files are there by default.</p>
   provenance read/write (<code>.flua/qa.json</code>), the sha256 comparison, and the
   quick-pick + <code>view/item/context</code> entries. Push uses <code>execFlua</code> (awaited)
   rather than the terminal runner, because the stored hash must refresh
-  after a successful upload.</li>
+  after a successful upload. "Open in editor" also injects a
+  <code>--%%deviceId:&lt;id&gt;</code> directive into the downloaded main when it lacks one
+  (a Lua comment the HC3 ignores), so <code>updateQA</code>/<code>uploadFile</code> tooling
+  knows the id without asking; the provenance records BOTH the controller
+  hash at download and the local (post-injection) hash so the injected
+  line itself never triggers the conflict warning.</li>
 <li><code>vscode/package.json</code> — commands <code>flua.hub.openInEditor</code> /
   <code>flua.hub.push</code>; settings <code>flua.qaWorkspaceRoot</code> (default
   <code>~/flua-workspaces</code>) and <code>flua.confirmControllerEdits</code> (default true).</li>
@@ -104,6 +109,10 @@ setting was needed; the files are there by default.</p>
 <li><code>installSkillsOnOpen</code> from the draft plan was dropped: <code>--tool setup</code>
   ships the skills files by default, so the extra setting had no work left
   to do.</li>
+<li>The setup template's <code>launch.json</code> carries only the two <code>luaMobDebug</code>
+  configs — the focus is pip users, and the repo's debugpy run configs
+  need the flua Python module importable. The repo's own <code>.vscode/</code> keeps
+  all five for development.</li>
 </ul>
 </body>
 </html>

@@ -1408,12 +1408,16 @@ def test_setup_tool_scaffolds_a_qa_project(tmp_path, capsys) -> None:
     # the reading links (clickable in the VS Code terminal)
     assert "github.com/jangabrielsson/flua/blob/main/USAGE.md" in out
     assert "github.com/jangabrielsson/flua/tree/main/docs/tutorial" in out
-    # the launch configs: run (panel/terminal/UI), debug (mobdebug, and
-    # mobdebug with the UI viewer) — no --api flag anywhere, so the QA's own
-    # --%%mode directive decides (the default is the offline sim)
+    # the launch configs: the two mobdebug configs (debug, debug + UI
+    # viewer) — the pip-user focus; the repo's debugpy run configs need
+    # the flua module importable and stay in the repo's own .vscode. No
+    # --api flag anywhere, so the QA's own --%%mode directive decides
+    # (the default is the offline sim)
     launch = (tmp_path / ".vscode/launch.json").read_text()
-    assert "Flua: Run Current File (UI)" in launch
+    assert "Flua: Debug Current File (mobdebug)" in launch
     assert "Flua: Debug Current File (UI+mobdebug)" in launch
+    assert "Flua: Run Current File (UI)" not in launch
+    assert "debugpy" not in launch
     assert "--api" not in launch
     configs = json.loads(launch)["configurations"]
     interpreters = [c["interpreter"] for c in configs if "interpreter" in c]

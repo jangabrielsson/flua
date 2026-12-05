@@ -217,12 +217,13 @@ back (`--tool updateQA`, all files at once). The push is a deliberate act:
   `git init` it and use your usual git flow. For continuous HC3 mirroring
   instead, proxy mode is the existing answer.
 
-The repo ships `.vscode/launch.json` with five configurations (the
-`--tool setup` template has the same five, with the debug interpreter
-resolved to flua's **absolute path** — VS Code doesn't inherit the shell's
-PATH on macOS, so a bare `flua` would not be found; the run configurations
-use the selected Python interpreter), all running with `--api local` — the
-offline playground):
+The repo ships `.vscode/launch.json` with five configurations (run +
+debug). The `--tool setup` template ships the two **mobdebug** ones only —
+the debug interpreter resolved to flua's **absolute path** (VS Code doesn't
+inherit the shell's PATH on macOS, so a bare `flua` would not be found);
+`pip` users need the Lua MobDebug extension
+(`alexeymelnichuk.lua-mobdebug`) and don't need the repo's Python
+run configurations. All run with `--api local` — the offline playground):
 
 - **Flua: Run Current File** — runs the file in the panel.
 - **Flua: Run Current File (Terminal)** — runs it in the integrated terminal

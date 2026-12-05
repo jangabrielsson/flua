@@ -333,7 +333,12 @@ interface QaProvenance {
   deviceId: number;
   name: string;
   downloadedAt: string;
+  /** sha256 of the local main file (may include the injected
+   * --%%deviceId directive). */
   mainHash: string | null;
+  /** sha256 of the controller's main AT DOWNLOAD TIME (before any local
+   * injection) — the conflict check compares against this. */
+  controllerMainHash: string | null;
   pushedAt?: string;
 }
 
@@ -364,6 +369,17 @@ function writeProvenance(dir: string, doc: QaProvenance): void {
 
 function sha256File(file: string): string {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+/** The downloaded main gets a --%%deviceId directive (when it lacks one),
+ * so updateQA/uploadFile tooling knows the QA id without asking — the
+ * directive is a Lua comment, so the HC3 ignores it. */
+function ensureDeviceIdDirective(main: vscode.Uri, id: number): void {
+  const text = fs.readFileSync(main.fsPath, "utf-8");
+  if (/^--%%\s*deviceId\s*:/m.test(text)) {
+    return;
+  }
+  fs.writeFileSync(main.fsPath, `--%%deviceId:${id}\n${text}`, "utf-8");
 }
 
 /** Open in editor: cache-or-fetch the .fqa, unpack into the deterministic
@@ -397,14 +413,29 @@ async function actionOpenInEditor(
     );
   }
   const main = await findMainLua(target);
-  writeProvenance(target.fsPath, {
-    hubSerial: provider.hubSerial(),
-    hubUrl: provider.hubUrl(),
-    deviceId: qa.id,
-    name: qa.name,
-    downloadedAt: new Date().toISOString(),
-    mainHash: main ? sha256File(main.fsPath) : null,
-  });
+  if (main) {
+    const controllerHash = sha256File(main.fsPath);
+    ensureDeviceIdDirective(main, qa.id);
+    writeProvenance(target.fsPath, {
+      hubSerial: provider.hubSerial(),
+      hubUrl: provider.hubUrl(),
+      deviceId: qa.id,
+      name: qa.name,
+      downloadedAt: new Date().toISOString(),
+      mainHash: sha256File(main.fsPath),
+      controllerMainHash: controllerHash,
+    });
+  } else {
+    writeProvenance(target.fsPath, {
+      hubSerial: provider.hubSerial(),
+      hubUrl: provider.hubUrl(),
+      deviceId: qa.id,
+      name: qa.name,
+      downloadedAt: new Date().toISOString(),
+      mainHash: null,
+      controllerMainHash: null,
+    });
+  }
   rememberDir(context, provider.hubSerial(), qa.id, target.fsPath, qa.modified);
   await vscode.commands.executeCommand("vscode.openFolder", target, {
     forceNewWindow: true,
@@ -440,12 +471,12 @@ async function actionPushToHc3(): Promise<void> {
   const confirm = vscode.workspace
     .getConfiguration("flua")
     .get<boolean>("confirmControllerEdits", true);
-  if (confirm && prov.mainHash) {
+  if (confirm && prov.controllerMainHash) {
     const status = await execFlua(flua, ["--tool", "qaStatus", String(prov.deviceId)]);
     if (status.code === 0) {
       try {
         const doc = JSON.parse(status.stdout) as { mainHash?: string; ok?: boolean };
-        if (doc.ok && doc.mainHash && doc.mainHash !== prov.mainHash) {
+        if (doc.ok && doc.mainHash && doc.mainHash !== prov.controllerMainHash) {
           const pick = await vscode.window.showWarningMessage(
             `The controller copy of ${prov.name} (${prov.deviceId}) changed since download — ` +
               "overwrite it with the local version?",
@@ -472,11 +503,13 @@ async function actionPushToHc3(): Promise<void> {
     void vscode.window.showWarningMessage(`flua: update failed — ${tail}`);
     return;
   }
-  // the controller now matches the local main: refresh the stored hash so
-  // the next push warns only about edits the user did not make
+  // the controller now matches the local main: refresh the stored hashes
+  // so the next push warns only about edits the user did not make
+  const localHash = sha256File(main.fsPath);
   writeProvenance(root.uri.fsPath, {
     ...prov,
-    mainHash: sha256File(main.fsPath),
+    mainHash: localHash,
+    controllerMainHash: localHash,
     pushedAt: new Date().toISOString(),
   });
   void vscode.window.showInformationMessage(

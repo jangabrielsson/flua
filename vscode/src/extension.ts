@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { checkDocument, registerCheckDiagnostics } from "./check";
@@ -62,7 +63,10 @@ export function activate(context: vscode.ExtensionContext) {
     ),
 
     vscode.commands.registerCommand("flua.updateQa", async (uri: vscode.Uri) => {
-      const id = await askQaId("Update this QA's files on the HC3");
+      // the id pin travels in the file (--%%deviceId, injected by
+      // "Open in editor"): only ask when the file lacks it
+      const pinned = await directiveValue(uri.fsPath, "deviceId");
+      const id = pinned ?? (await askQaId("Update this QA's files on the HC3"));
       if (!id) {
         return;
       }
@@ -161,6 +165,18 @@ async function askQaId(prompt: string): Promise<string | undefined> {
     validateInput: (value) =>
       /^\d+$/.test(value) ? undefined : "The QA id must be a number",
   });
+}
+
+/** A --%%directive value from the file's header comment (the id pin,
+ * --%%deviceId:N — injected when a QA is opened in the editor). */
+async function directiveValue(file: string, name: string): Promise<string | undefined> {
+  try {
+    const text = await fs.promises.readFile(file, "utf-8");
+    const match = text.match(new RegExp(`^--%%\\s*${name}\\s*:\\s*(\\S+)`, "m"));
+    return match?.[1];
+  } catch {
+    return undefined;
+  }
 }
 
 /** Quick Pick over `flua --tool newQA`'s template list (always in sync
