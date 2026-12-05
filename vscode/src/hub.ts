@@ -371,12 +371,22 @@ function sha256File(file: string): string {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
 
-/** The downloaded main gets a --%%deviceId directive (when it lacks one),
- * so updateQA/uploadFile tooling knows the QA id without asking — the
- * directive is a Lua comment, so the HC3 ignores it. */
+/** The line index where the EOH divider starts (flua parses --%%
+ * directives ONLY above it — below it they are inert for the tooling). */
+function eohIndex(text: string): number {
+  const match = text.match(/^--\s+-+\s*EOH\s*-+\s*$/m);
+  return match?.index ?? text.length;
+}
+
+/** The downloaded main gets a --%%deviceId directive in its HEADER (above
+ * the EOH divider — the only place flua parses directives), when the
+ * header lacks one. A deviceId in the QA's own file header below EOH is
+ * inert for flua and does not count; the directive is a Lua comment, so
+ * the HC3 ignores it. */
 function ensureDeviceIdDirective(main: vscode.Uri, id: number): void {
   const text = fs.readFileSync(main.fsPath, "utf-8");
-  if (/^--%%\s*deviceId\s*:/m.test(text)) {
+  const header = text.slice(0, eohIndex(text));
+  if (/^--%%\s*deviceId\s*:/m.test(header)) {
     return;
   }
   fs.writeFileSync(main.fsPath, `--%%deviceId:${id}\n${text}`, "utf-8");

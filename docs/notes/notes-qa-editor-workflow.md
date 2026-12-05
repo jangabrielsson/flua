@@ -59,11 +59,13 @@ setting was needed; the files are there by default.
   quick-pick + `view/item/context` entries. Push uses `execFlua` (awaited)
   rather than the terminal runner, because the stored hash must refresh
   after a successful upload. "Open in editor" also injects a
-  `--%%deviceId:<id>` directive into the downloaded main when it lacks one
-  (a Lua comment the HC3 ignores), so `updateQA`/`uploadFile` tooling
-  knows the id without asking; the provenance records BOTH the controller
-  hash at download and the local (post-injection) hash so the injected
-  line itself never triggers the conflict warning.
+  `--%%deviceId:<id>` directive into the downloaded main's HEADER (above
+  the EOH divider — the only place flua parses directives; a deviceId in
+  the QA's own file header below EOH is inert and does not count), so
+  `updateQA`/`uploadFile` tooling knows the id without asking; the
+  provenance records BOTH the controller hash at download and the local
+  (post-injection) hash so the injected line itself never triggers the
+  conflict warning.
 - `vscode/package.json` — commands `flua.hub.openInEditor` /
   `flua.hub.push`; settings `flua.qaWorkspaceRoot` (default
   `~/flua-workspaces`) and `flua.confirmControllerEdits` (default true).

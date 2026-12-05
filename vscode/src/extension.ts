@@ -167,12 +167,16 @@ async function askQaId(prompt: string): Promise<string | undefined> {
   });
 }
 
-/** A --%%directive value from the file's header comment (the id pin,
- * --%%deviceId:N — injected when a QA is opened in the editor). */
+/** A --%%directive value from the file's HEADER comment — above the EOH
+ * divider, the only place flua parses directives (below it they are the
+ * QA's own inert header). The id pin is injected there when a QA is
+ * opened in the editor. */
 async function directiveValue(file: string, name: string): Promise<string | undefined> {
   try {
     const text = await fs.promises.readFile(file, "utf-8");
-    const match = text.match(new RegExp(`^--%%\\s*${name}\\s*:\\s*(\\S+)`, "m"));
+    const eoh = text.match(/^--\s+-+\s*EOH\s*-+\s*$/m);
+    const header = eoh ? text.slice(0, eoh.index) : text;
+    const match = header.match(new RegExp(`^--%%\\s*${name}\\s*:\\s*(\\S+)`, "m"));
     return match?.[1];
   } catch {
     return undefined;
