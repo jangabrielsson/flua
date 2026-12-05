@@ -83,4 +83,8 @@ setting was needed; the files are there by default.
 - The setup template's `launch.json` carries only the two `luaMobDebug`
   configs — the focus is pip users, and the repo's debugpy run configs
   need the flua Python module importable. The repo's own `.vscode/` keeps
-  all five for development.
+  all five for development. The file uses a `vendor-set` policy instead of
+  `if-absent`: a re-run replaces it while every configuration is a known
+  vendor one (so old scaffolds with the confusing debugpy configs are
+  upgraded on the next `--tool setup` — which "Open in editor" runs on
+  every open) and keeps it once a user configuration appears.

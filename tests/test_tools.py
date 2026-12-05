@@ -3047,3 +3047,51 @@ def test_uibuilder_server_serves_page_and_compiles(tmp_path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_setup_migrates_vendor_launch_json_but_keeps_custom_configs(tmp_path, capsys) -> None:
+    # vendor-set: an old scaffold's launch.json (the five vendor configs)
+    # is replaced by the current template on re-run — the debugpy configs
+    # pip users found confusing disappear; a user's own configuration keeps
+    # the whole file
+    module = tools._TOOLS["setup"]
+    parser = argparse.ArgumentParser()
+    module.add_arguments(parser)
+
+    old = {
+        "version": "0.2.0",
+        "configurations": [
+            {"name": "Flua: Run Current File", "type": "debugpy"},
+            {"name": "Flua: Run Current File (Terminal)", "type": "debugpy"},
+            {"name": "Flua: Run Current File (UI)", "type": "debugpy"},
+            {
+                "name": "Flua: Debug Current File (mobdebug)",
+                "type": "luaMobDebug",
+                "interpreter": "/opt/venvs/flua/bin/flua",
+            },
+            {
+                "name": "Flua: Debug Current File (UI+mobdebug)",
+                "type": "luaMobDebug",
+                "interpreter": "/opt/venvs/flua/bin/flua",
+            },
+        ],
+    }
+    launch = tmp_path / ".vscode" / "launch.json"
+    launch.parent.mkdir(parents=True)
+    launch.write_text(json.dumps(old, indent=2))
+
+    assert module.run(parser, parser.parse_args([str(tmp_path)])) == 0
+    out = capsys.readouterr().out
+    assert "updated .vscode/launch.json" in out
+    text = launch.read_text()
+    assert "debugpy" not in text
+    assert "Flua: Debug Current File (mobdebug)" in text
+    assert "Flua: Run Current File (UI)" not in text
+
+    # a user-added configuration keeps the whole file on the next run
+    custom = json.loads(text)
+    custom["configurations"].append({"name": "My custom config", "type": "node"})
+    launch.write_text(json.dumps(custom, indent=2))
+    assert module.run(parser, parser.parse_args([str(tmp_path)])) == 0
+    assert "kept .vscode/launch.json" in capsys.readouterr().out
+    assert "My custom config" in launch.read_text()

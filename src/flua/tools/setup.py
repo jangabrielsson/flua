@@ -11,6 +11,9 @@ should and never clobbers what it shouldn't:
 
 - ``refresh``  — vendor-owned content (the skills, instructions, LuaLS type
   stubs): always overwritten, like ``pip install --upgrade``.
+- ``vendor-set`` — launch.json: overwritten while every configuration is a
+  known vendor configuration (old template versions included), kept once a
+  user configuration appears.
 - ``managed``  — vendor content the user may edit (AGENTS.md): overwritten
   while byte-identical to the shipped template, kept once locally modified
   (with a notice).
@@ -31,7 +34,12 @@ HELP = "scaffold a QA project: .vscode configs + agent files (per-file policies;
 
 # template path (inside the package) -> (target path, update policy)
 _TEMPLATES = {
-    "vscode/launch.json": (".vscode/launch.json", "if-absent"),
+    # vendor-set: every configuration in the file is a known vendor config
+    # (the old or the current template's names) -> vendor content, replaced
+    # by the current template on every run. A user-added/renamed config
+    # keeps the whole file (never clobber). This upgrades the old
+    # debugpy-carrying scaffolds pip users found confusing.
+    "vscode/launch.json": (".vscode/launch.json", "vendor-set"),
     "vscode/tasks.json": (".vscode/tasks.json", "if-absent"),
     "vscode/extensions.json": (".vscode/extensions.json", "if-absent"),
     # common QA snippets (qa-header, qa-http, qa-rs, …): delivered on
@@ -70,6 +78,34 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _templates_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "setup_templates"
+
+
+# the configuration names the setup templates have ever shipped — a launch
+# file whose configurations are ALL among these is vendor content (the
+# vendor-set policy), whatever template version produced it
+_VENDOR_LAUNCH_NAMES = {
+    "Flua: Run Current File",
+    "Flua: Run Current File (Terminal)",
+    "Flua: Run Current File (UI)",
+    "Flua: Debug Current File (mobdebug)",
+    "Flua: Debug Current File (UI+mobdebug)",
+}
+
+
+def _is_vendor_launch(dst: Path) -> bool:
+    """True when a launch.json holds only known vendor configurations —
+    the old debugpy-carrying scaffold included: safe to upgrade to the
+    current template. A user-added or renamed configuration returns False."""
+    try:
+        data = json.loads(dst.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    configs = data.get("configurations")
+    if not isinstance(configs, list) or not configs:
+        return False
+    return all(
+        isinstance(c, dict) and c.get("name") in _VENDOR_LAUNCH_NAMES for c in configs
+    )
 
 
 def _copy(src: Path, dst: Path) -> None:
@@ -141,10 +177,18 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         src = _templates_dir() / template
         dst = root / target
         if dst.exists():
-            if policy == "if-absent" and not args.force:
+            if policy == "vendor-set" and not args.force:
+                # vendor content until the user adds their own config:
+                # replace while every configuration is a known vendor one
+                # (the old debugpy scaffolds included), keep + report once
+                # a custom configuration appears
+                if not _is_vendor_launch(dst):
+                    kept_modified.append(target)
+                    continue
+            elif policy == "if-absent" and not args.force:
                 skipped.append(target)
                 continue
-            if policy == "managed" and not args.force:
+            elif policy == "managed" and not args.force:
                 # vendor content until the user edits it: refresh while it
                 # matches the shipped template byte for byte, keep + report
                 # once modified (never clobber a local edit)
@@ -167,7 +211,7 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                 shutil.rmtree(dst)
             else:
                 dst.unlink()
-            if policy == "refresh":
+            if policy in ("refresh", "vendor-set"):
                 updated.append(target)
             else:
                 written.append(target)
