@@ -1616,33 +1616,45 @@ class LuaEngine:
         ip = local_ip()
         port = server.port
         loop = asyncio.get_running_loop()
+        # snapshot the ping timestamp BEFORE the CONNECT post: the HC3's
+        # CONNECT handler fires its round-trip ping while the CONNECT
+        # response is still in flight, so the ping can reach the emulator
+        # before _proxy_connect_done arms the check — comparing against a
+        # timestamp taken AT arm time would false-positive
+        before = self.api.state.proxy_pings.get(qa_id, 0.0)
 
         def worker() -> None:
             # blocking urllib on a daemon thread: a hung HC3 must never delay
             # Ctrl-C or exit (same policy as the refreshStates poller)
             _data, status = connect_proxy(self, qa_id, ip, port)
             try:
-                loop.call_soon_threadsafe(self._proxy_connect_done, qa_id, name, ip, port, status)
+                loop.call_soon_threadsafe(
+                    self._proxy_connect_done, qa_id, name, ip, port, status, before
+                )
             except RuntimeError:
                 pass  # loop closed — the process is exiting
 
         threading.Thread(target=worker, name="flua-proxy-connect", daemon=True).start()
 
-    def _proxy_connect_done(self, qa_id: int, name: str, ip: str, port: int, status: int) -> None:
+    def _proxy_connect_done(
+        self, qa_id: int, name: str, ip: str, port: int, status: int, before: float
+    ) -> None:
         if status in (200, 202):
             self.post_log(
                 "info",
                 f"flua: proxy connected — {name}_Proxy ({qa_id}) sends "
                 f"actions and UI events to http://{ip}:{port}",
             )
-            self._arm_proxy_ping_check(qa_id, name, ip, port)
+            self._arm_proxy_ping_check(qa_id, name, ip, port, before)
         else:
             logger.warning(
                 "proxy CONNECT failed (HTTP %s): the HC3 proxy cannot reach the emulator",
                 status,
             )
 
-    def _arm_proxy_ping_check(self, qa_id: int, name: str, ip: str, port: int) -> None:
+    def _arm_proxy_ping_check(
+        self, qa_id: int, name: str, ip: str, port: int, before: float
+    ) -> None:
         """The proxy's CONNECT round-trip: after a short grace, warn when the
         HC3's callback probe never reached the emulator (the usual culprit is
         a firewall on the machine running flua — the HC3->PC direction only
@@ -1657,7 +1669,7 @@ class LuaEngine:
             # so a short window fires the firewall warning before the ping
             # arrives. A real block never arrives, so a late warning is fine.
             pinged = self.api.state.proxy_pings.get(qa_id, 0.0)
-            if pinged < time.time() - grace:
+            if pinged == before:
                 self.post_log(
                     "warning",
                     f"flua: {name}_Proxy deployed but its callback to "
