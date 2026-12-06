@@ -310,9 +310,12 @@ def _layout_element(el: dict[str, Any], weight: str) -> dict[str, Any]:
     if typ in ("select", "multi"):
         # legacy format: the selection lives in "values" (an array), even
         # for single select — its declared initial value is el["value"]
-        # (the multi-select convention uses el["values"])
-        if typ == "select" and el.get("value") is not None:
-            values = [el["value"]]
+        # (the multi-select convention uses el["values"]). An empty-string
+        # default is NOT a selection: the HC3 rejects values=[""] (blank
+        # canvas), so it stays [] until a value is declared.
+        if typ == "select":
+            value = el.get("value")
+            values = [] if value in (None, "") else [value]
         else:
             values = list(el.get("values") or [])
         element = {
@@ -548,10 +551,13 @@ def _ui_view_component(el: dict[str, Any], weight: str) -> dict[str, Any]:
         component["options"] = list(el.get("options") or [])
         # the 5.221 schema: the current selection lives in `values`
         # (an array) for BOTH modes — a single select carries its
-        # one value in it
-        if typ == "select" and el.get("value"):
-            component["values"] = [el["value"]]
-        if typ == "multi":
+        # one value in it, and a select with NO declared value must
+        # still carry values=[] (the schema requires the field; the
+        # HC3 drops a uiView whose select lacks it)
+        if typ == "select":
+            value = el.get("value")
+            component["values"] = [] if value in (None, "") else [value]
+        else:
             component["values"] = list(el.get("values") or [])
         component["selectionType"] = "single" if typ == "select" else "multi"
     if typ == "switch":

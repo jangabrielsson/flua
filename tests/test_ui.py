@@ -1093,3 +1093,25 @@ def test_list_must_sit_alone_on_row() -> None:
     rows = [[{"list": "l", "components": []}, {"button": "b", "text": "x"}]]
     with pytest.raises(ValueError, match="alone"):
         compile_ui(rows, 5000)
+
+
+def test_select_without_value_has_no_empty_selection() -> None:
+    # a select with no declared value must compile to values=[] — the HC3
+    # rejects values=[""] (an empty-string selection) and drops the whole
+    # uiView, rendering a blank canvas
+    rows = [
+        {
+            "select": "kind",
+            "text": "Kind",
+            "options": [
+                {"type": "option", "text": "Module", "value": "device"},
+                {"type": "option", "text": "Scène", "value": "scene"},
+            ],
+        }
+    ]
+    ui = compile_ui(rows, 5000)
+    component = ui["uiView"][0]["components"][0]
+    assert component["type"] == "select"
+    assert component["values"] == []  # not [""]
+    legacy = ui["viewLayout"]["$jason"]["body"]["sections"]["items"][0]["components"][0]
+    assert legacy["values"] == []
