@@ -22,3 +22,4 @@ decision changes.
 | [0014](0014-device-schemas.md) | device structures and interface semantics derive from the distilled type/interface schema | active |
 | [0015](0015-recipe-builder-tool.md) | the recipe builder is a tool on top of flua (engine-first, CLI/JSON), parked as a PoC | active |
 | [0016](0016-uibuilder.md) | a web UI builder for `--%%u`/`--%%rsrc` — target switch, palette, live preview, export to directives | active |
+| [0017](0017-vscode-mobdebug-takeover.md) | don't fork vscode-mobdebug; take over with a minimal DAP adapter only when VS Code breaks it | active |
