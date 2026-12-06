@@ -4,6 +4,15 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.223] - 2026-12-06
+
+### Changed
+- proxy: fix child updateView targeting the child, not the proxy
+- ADR 0017 — don't fork vscode-mobdebug; take over only when VS Code breaks it
+
+### Fixed
+- viewer live-updates nested vertical elements
+
 ## [0.1.222] - 2026-12-06
 
 ### Fixed
