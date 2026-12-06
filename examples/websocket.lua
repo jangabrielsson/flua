@@ -6,7 +6,7 @@
 -- Targets the public echo server at wss://echo.websocket.org (the URL from
 -- the Fibaro manual); if it is down, the error event prints cleanly.
 setTimeout(function()
-  local ws = net.WebSocketClientTls({ timeout = 5000 })  -- ms
+  local ws = net.WebSocketClientTls()  -- no arguments
 
   ws:addEventListener("connected", function()
     print("connected:", ws:isOpen())

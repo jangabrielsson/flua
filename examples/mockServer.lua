@@ -105,7 +105,7 @@ function QuickApp:onInit()
   })
 
   -- WebSocket client against the WS mock
-  local wsClient = net.WebSocketClient({ timeout = 5000 })
+  local wsClient = net.WebSocketClient()
   wsClient:addEventListener("connected", function()
     wsClient:send("hi")
   end)

@@ -218,7 +218,7 @@ end
 -- connect() performs TCP+TLS + the RFC 6455 handshake in a worker thread.
 -- Events arrive through the pump and fire addEventListener callbacks:
 --
---   local ws = net.WebSocketClient({timeout = 10000})  -- ms, optional
+--   local ws = net.WebSocketClient()
 --   ws:addEventListener("connected", function() ... end)
 --   ws:addEventListener("disconnected", function() ... end)
 --   ws:addEventListener("error", function(err) ... end)
@@ -344,10 +344,21 @@ function WsBase:disablePing()
   end
 end
 
+-- the constructor takes NO arguments, like the HC3 (the manual's
+-- `net.WebSocketClient(options)` signature is misleading — the firmware
+-- rejects a constructor argument). The 10 s socket timeout is a fixed
+-- internal detail so a dead peer can't hang the worker thread forever.
+local WS_TIMEOUT = 10.0  -- seconds
+
 local function newWsClient(options)
-  local timeout = options and options.timeout or 10000  -- ms (docs example)
+  if options ~= nil then
+    error(
+      "net.WebSocketClient/WebSocketClientTls: constructor takes no arguments (the HC3 has none) — remove the options table",
+      2
+    )
+  end
   local client = setmetatable({ _listeners = {} }, WsBase)
-  client._timeout = tonumber(timeout) / 1000
+  client._timeout = WS_TIMEOUT
   client._conn = _PY.ws_new(qaId)
   wsClients[client._conn] = client
   return client

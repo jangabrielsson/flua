@@ -221,6 +221,24 @@ async def test_websocket_binary_roundtrip(capsys) -> None:
 
 
 @pytest.mark.asyncio
+async def test_websocket_constructor_rejects_arguments(capsys) -> None:
+    # the HC3's net.WebSocketClient/WebSocketClientTls constructor takes NO
+    # arguments — the manual's `(options)` signature is misleading and a
+    # constructor table crashes the real firmware. flua rejects it too, so
+    # the incompatibility surfaces in the sim instead of on the controller.
+    out = await _run_qa(
+        "setTimeout(function()\n"
+        "  local ok, err = pcall(function() return net.WebSocketClient({timeout=100}) end)\n"
+        "  print('CTOR', tostring(ok), tostring(err))\n"
+        "  exit(0)\n"
+        "end, 10)\n",
+        capsys=capsys,
+        needle="CTOR false",
+    )
+    assert "constructor takes no arguments" in out
+
+
+@pytest.mark.asyncio
 async def test_websocket_connect_headers(capsys) -> None:
     # the HC3 supports a headers table as the second connect() argument
     server = EchoWsServer()
@@ -247,7 +265,7 @@ async def test_websocket_echo_roundtrip(capsys) -> None:
     server = EchoWsServer()
     out = await _run_qa(
         "setTimeout(function()\n"
-        "  local ws = net.WebSocketClient({timeout = 2000})\n"
+        "  local ws = net.WebSocketClient()\n"
         "  ws:addEventListener('connected', function()\n"
         "    print('CONNECTED', ws:isOpen())\n"
         "    ws:send('ping from flua')\n"
@@ -281,7 +299,7 @@ async def test_websocket_frame_with_handshake_delivered_promptly(capsys) -> None
     server = EchoWsServer(initial_frame=_server_frame(0x1, b'{"type":"auth_required"}'))
     out = await _run_qa(
         "setTimeout(function()\n"
-        "  local ws = net.WebSocketClient({timeout = 2000})\n"
+        "  local ws = net.WebSocketClient()\n"
         "  ws:addEventListener('dataReceived', function(data)\n"
         "    print('DATA', data)\n"
         "    ws:close()\n"
@@ -302,7 +320,7 @@ async def test_websocket_frame_with_handshake_delivered_promptly(capsys) -> None
 async def test_websocket_connect_refused(capsys) -> None:
     out = await _run_qa(
         "setTimeout(function()\n"
-        "  local ws = net.WebSocketClient({timeout = 1000})\n"
+        "  local ws = net.WebSocketClient()\n"
         "  ws:addEventListener('connected', function() print('SHOULD_NOT_FIRE') end)\n"
         "  ws:addEventListener('error', function(err) print('ERROR', err ~= nil) end)\n"
         "  ws:connect('ws://127.0.0.1:1/')\n"
@@ -390,7 +408,7 @@ async def test_websocket_debug_trace_logs_frames(capsys) -> None:
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(
                     "setTimeout(function()\n"
-                    "  local ws = net.WebSocketClient({timeout = 2000})\n"
+                    "  local ws = net.WebSocketClient()\n"
                     "  ws:addEventListener('dataReceived', function(data)\n"
                     "    print('DATA', data)\n"
                     "    ws:close()\n"
@@ -681,7 +699,7 @@ def test_cli_debug_flag_enables_ws_trace(tmp_path) -> None:
     script = tmp_path / "trace.lua"
     script.write_text(
         "function QuickApp:onInit()\n"
-        "  local ws = net.WebSocketClient({timeout = 2000})\n"
+        "  local ws = net.WebSocketClient()\n"
         "  ws:addEventListener('connected', function() ws:send('hi') end)\n"
         "  ws:addEventListener('dataReceived', function() ws:close(); exit(0) end)\n"
         f"  ws:connect('ws://127.0.0.1:{server.port}/')\n"

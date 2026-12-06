@@ -82,7 +82,7 @@ function QuickApp:onInit()
   -- a safety leash: a silent broker must not hang the run
   setTimeout(function() self:finish("no broker response") end, 10000)
 
-  self.sock = net.WebSocketClient({ timeout = 5000 })
+  self.sock = net.WebSocketClient()
   self.sock:addEventListener("connected", function()
     self:debug("connected — sending MQTT CONNECT")
     self.sock:sendBinary(connectPacket(30))
