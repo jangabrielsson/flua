@@ -22,6 +22,7 @@ deleted, newest wins; a proxy of the wrong type is deleted and recreated).
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import socket
@@ -184,6 +185,14 @@ def _proxy_ui(device_properties: dict[str, Any]) -> tuple[Any, Any, Any]:
     return callbacks, layout, view
 
 
+# The identity marker stamped into the proxy's main file: resolve_proxy
+# fetches the existing proxy's main and re-deploys when the shipped
+# PROXY_LUA moved on (e.g. the CONNECT round-trip ping was added) — a
+# name-matched proxy is otherwise reused forever and new proxy features
+# never reach already-deployed controllers.
+PROXY_MARKER = f"-- flua proxy {hashlib.sha256(PROXY_LUA.encode('utf-8')).hexdigest()[:16]}"
+
+
 def build_proxy_fqa(
     name: str,
     device_type: str | None,
@@ -218,7 +227,7 @@ def build_proxy_fqa(
                 "isMain": True,
                 "isOpen": False,
                 "type": "lua",
-                "content": PROXY_LUA,
+                "content": f"{PROXY_MARKER}\n{PROXY_LUA}",
             }
         ],
     }
@@ -429,6 +438,14 @@ def register_proxy_children(engine: LuaEngine, device_id: int) -> None:
         )
 
 
+def _proxy_is_current(engine: LuaEngine, device: dict[str, Any]) -> bool:
+    """True when the HC3 proxy's main carries the current PROXY_MARKER."""
+    main, status = engine.api.dispatch_hc3("GET", f"/quickApp/{int(device['id'])}/files/main")
+    if status != 200 or not isinstance(main, dict) or not isinstance(main.get("content"), str):
+        return False
+    return PROXY_MARKER in main["content"]
+
+
 def resolve_proxy(
     engine: LuaEngine,
     name: str,
@@ -444,6 +461,20 @@ def resolve_proxy(
         raise ValueError(f"unknown device type: {resolved_type!r}")
     proxy_name = f"{name}_Proxy"
     device = existing_proxy(engine, proxy_name, resolved_type)
+    if device is not None and not _proxy_is_current(engine, device):
+        # the deployed proxy predates this flua's PROXY_LUA (no ping, no
+        # argless-array forwarding, ...): replace it, or the new features
+        # never reach the controller
+        _data, del_status = engine.api.dispatch_hc3("DELETE", f"/devices/{int(device['id'])}")
+        if del_status not in (200, 202, 204):
+            raise ValueError(
+                f"cannot remove stale proxy {device.get('id')} (HTTP {del_status}) — "
+                "fix the controller and retry"
+            )
+        engine.post(
+            messages.log("info", f"flua: stale proxy deleted: {device.get('id')} {proxy_name}")
+        )
+        device = None
     if device is None:
         # noUI: a FRESH proxy carries the empty UI shapes too — the
         # developer builds the UI in the HC3's editor from scratch

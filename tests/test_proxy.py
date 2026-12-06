@@ -87,6 +87,7 @@ class _MockHc3(BaseHTTPRequestHandler):
         cls.bare_id_upload = False
         cls.fail_delete = False
         cls.latin1_response = False
+        cls.stale_main = False  # serve a pre-marker proxy main (redeploy path)
 
     @classmethod
     def seen(cls, method: str, path: str) -> list:
@@ -137,6 +138,19 @@ class _MockHc3(BaseHTTPRequestHandler):
                 and (interface is None or interface in (d.get("interfaces") or []))
             ]
             self._send_json(sorted(found, key=lambda d: d["id"]))
+            return
+        if path.startswith("/api/quickApp/") and path.endswith("/files/main"):
+            # the proxy reuse check: a CURRENT proxy's main carries the marker
+            from flua.proxy import PROXY_LUA, PROXY_MARKER
+
+            content = (
+                "print('OLD PROXY')\n"
+                if type(self).stale_main
+                else f"{PROXY_MARKER}\n{PROXY_LUA}"
+            )
+            self._send_json(
+                {"name": "main", "type": "lua", "isMain": True, "content": content}
+            )
             return
         if path.startswith("/api/devices/"):
             device_id = int(path.rsplit("/", 1)[1])
@@ -1370,5 +1384,27 @@ async def test_proxy_create_child_device_forwards_argless_binding_as_array(
                 ui = body["initialProperties"]["uiView"]
                 args = ui[0]["components"][0]["eventBinding"]["onReleased"][0]["params"]["args"]
                 assert args == [], repr(args)
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_proxy_redeploys_when_the_hc3_proxy_is_stale(
+    tmp_path, capsys, mock_hc3, monkeypatch
+) -> None:
+    # a name-matched proxy whose main predates this flua's PROXY_LUA (no
+    # marker) must be replaced, or new proxy features never reach it
+    set_hc3_env(monkeypatch, tmp_path, mock_hc3)
+    add_existing_proxy(100, "sw_Proxy", "com.fibaro.binarySwitch")
+    _MockHc3.stale_main = True
+    script = write_script(tmp_path)
+    engine = LuaEngine(api_mode="remote")
+    await engine.start()
+    try:
+        qa_id, err = engine.load_qa_file(str(script))
+        assert err is None, err
+        await wait_until(lambda: _MockHc3.seen("DELETE", "/api/devices/100"))
+        assert _MockHc3.seen("POST", "/api/quickApp/import")  # the fresh upload
+        await wait_for_output(capsys, "stale proxy deleted")
     finally:
         await engine.stop()
