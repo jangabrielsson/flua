@@ -1688,7 +1688,7 @@ def test_tool_download_qa_unpacks_to_directory(tmp_path, mock_hc3) -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     main = (target / "downloaded_main_45.lua").read_text(encoding="utf-8")
-    assert "--%%name:downloaded" in main
+    assert "--%%name:OLD" in main  # the QA's declared name is kept, not the rename
     assert "--%%file:downloaded_lib_45.lua,lib" in main
     assert "print('MAIN')" in main
     # the UI structures translate back to --%%u rows, with callback names
@@ -1699,10 +1699,10 @@ def test_tool_download_qa_unpacks_to_directory(tmp_path, mock_hc3) -> None:
         "--%%u:{slider='dim',text='Brightness',min='0',max='100',step='1',"
         "value='50',onChanged='dimChanged'}"
     ) in main
-    # QuickApp variables roundtrip as --%%var lines
-    assert "--%%var:speed='42'" in main
-    # the QA's old --%% header is dropped (could be outdated)
-    assert "--%%name:OLD" not in main
+    # the QA's declared variables are kept (there are none here); a runtime
+    # quickAppVariable is NOT dragged back in as a default
+    assert "--%%var:speed" not in main
+    # run-mode directives reset: a download is mode-agnostic
     assert "--%%mode:offline" not in main
     # extras are namespaced <name>_<file>_<id>.lua, so several downloads can
     # share a directory

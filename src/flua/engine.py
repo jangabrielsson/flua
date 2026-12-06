@@ -2087,12 +2087,9 @@ class LuaEngine:
         # the drift-prone directives always come from the unpacked reality,
         # never from a possibly-stale file header
         drop = (
-            "--%%name:",
-            "--%%type:",
             "--%%mode:",
             "--%%offline:",  # legacy mode alias: a download must be mode-agnostic
             "--%%proxy:",
-            "--%%var:",  # the metadata's current value wins on round trip
             "--%%u:",
             "--%%useUiView:",
             "--%%file:",
@@ -2105,9 +2102,7 @@ class LuaEngine:
         )
         if directives:
             kept = [line for line in directives if not line.strip().startswith(drop)]
-            final = identity + kept + var_lines + ui_rows + file_entries + pins + [
-                "--%%fqafiles:true"
-            ]
+            final = kept + ui_rows + file_entries + pins + ["--%%fqafiles:true"]
         else:
             final = [
                 "--%%flua-envelope:true"
