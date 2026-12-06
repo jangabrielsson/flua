@@ -4,6 +4,17 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.220] - 2026-12-06
+
+### Changed
+- proxy: warning wording — 'callback … did not arrive', not 'deployed'
+- proxy: 12s grace for the CONNECT round-trip ping — the HC3 pings late
+
+### Fixed
+- proxy ping check no longer false-positives on the ping-before-arm race
+- sanitizeMsg preserves the json-array marker on the bridge
+- proxy actionHandler forwards argless args as an array, not an object
+
 ## [0.1.219] - 2026-12-06
 
 ### Changed
