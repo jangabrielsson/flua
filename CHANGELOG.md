@@ -4,6 +4,12 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.221] - 2026-12-06
+
+### Changed
+- proxy: CONNECT ping matches the known-working HC3 GET shape (headers, no options.timeout)
+- proxy: re-deploy a stale HC3 proxy — name-matching reused old PROXY_LUA forever
+
 ## [0.1.220] - 2026-12-06
 
 ### Changed
