@@ -1,0 +1,90 @@
+<h2>What really happens when you upload and download a QA — the header story</h2>
+
+<p>This one came from a deceptively simple observation: download a QA you
+developed with flua, and the file had <b>two</b> header blocks, each ending
+in <code>-- --------------- EOH ---------------</code>. It looked like a bug.
+It wasn't a bug, but it also wasn't as clear as it could be — so 0.1.218
+cleaned it up. To understand why, it helps to know what the header actually
+<i>is</i>.</p>
+
+<h3>The header is metadata, written as comments</h3>
+
+<p>Every flua QA starts with a <code>--%%</code> header, then an EOH divider,
+then code:</p>
+
+<pre><code>--%%name:Calendar
+--%%type:com.fibaro.binarySwitch
+--%%var:holidayMode=false
+--%%u:{button="go",text="Go",onReleased="goNow"}
+-- --------------- EOH ---------------
+function QuickApp:goNow() end</code></pre>
+
+<p>On the HC3 that header is <b>inert</b> — it's just comments. What makes it
+mean something is flua: when you <i>upload</i> (<code>--tool uploadQA</code> /
+<code>updateQA</code>, or "Save to HC3" from the extension), flua reads the
+header and turns it into the device's <b>initial state</b> — the name, the
+type, the properties, the variables, the UI. The code travels as the file.
+From that moment the controller owns a <i>live</i> copy of that state, and the
+two drift apart:</p>
+
+<ul>
+<li>a variable's value changes when your QA (or a user) writes it,</li>
+<li>the UI changes when someone edits it in the HC3's UI editor,</li>
+<li>the device can even be renamed on the controller.</li>
+</ul>
+
+<p>The header still says what you <i>declared</i>. The device says what
+<i>is</i>. Neither is wrong; they answer different questions.</p>
+
+<h3>So what does a download give you back?</h3>
+
+<p>When you download and unpack a QA (<code>--tool downloadQA</code>, or
+"Open in editor" in the extension), flua now keeps <b>your</b> header — the
+QA's identity and your declared defaults — and patches only the parts that
+can have drifted, so the downloaded file is honest about both:</p>
+
+<ul>
+<li><b>Your declared name and <code>--%%var</code> defaults stay.</b> A
+"Calendar" QA uploaded twice and renamed "Calendar 1" / "Calendar 2" on the
+controller is still the Calendar QA — <code>--%%name:Calendar</code> stays.
+And a variable you created at runtime (as persistent state) is <i>not</i>
+dragged back in as a new default. The header remains the QA's initial
+values, not its live history.</li>
+<li><b>The UI comes back current.</b> If someone edited the UI in the HC3's
+editor, that change lives in the device's properties, not in the file — so
+the download regenerates the <code>--%%u</code> rows from the device, not
+from your (now stale) header.</li>
+<li><b>Run-mode directives reset.</b> A download is mode-agnostic; the
+header's old <code>--%%mode:offline</code> doesn't follow it home.</li>
+<li><b>The file map and id pins are rewritten</b> to match how the project
+was actually unpacked on disk.</li>
+</ul>
+
+<p>Net effect: <b>one header, one EOH</b> — no more doubled block. The
+downloaded QA is a normal flua project you can edit, run offline, and upload
+again.</p>
+
+<h3>The tips worth knowing</h3>
+
+<ul>
+<li><b>Want a new variable? Declare it.</b> Add
+<code>--%%var:name=value</code> before you pack/upload. A
+<code>quickAppVariable</code> that only ever appears at runtime is device
+state, not part of the QA — it won't (and shouldn't) come back on download.
+Declaring it is what makes it a real default the QA always starts with.</li>
+<li><b>A rename on the HC3 doesn't rename your QA.</b> The header's
+<code>--%%name</code> is the QA's identity; the download's folder and file
+names use the device's <i>current</i> name instead, so two renamed instances
+of the same QA unpack into distinct folders without ever rewriting the
+declared name.</li>
+<li><b>UI edits in the web editor are respected.</b> They come back into
+the downloaded header, so nothing you shaped on the controller is lost.</li>
+<li><b>Child UIs live in <code>--%%rsrc</code>.</b> On upload those are
+compiled into a generated <code>&lt;name&gt;_rsrc.lua</code> file that ships
+in the package; after unpack, that file is the source of truth. Edit your
+<code>--%%rsrc</code> declarations in the header — not the generated file.</li>
+</ul>
+
+<p>The header is a contract between you and flua: you declare what the QA
+<i>is</i>, flua reconciles it with what the controller <i>has</i>, and the
+file you download is always a valid starting point for the next edit.</p>
