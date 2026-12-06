@@ -119,13 +119,12 @@ PowerShell:</li>
 </ul>
 
 <pre>
-netsh advfirewall firewall add rule name="flua proxy" dir=in action=allow protocol=TCP localport=8080
+netsh advfirewall firewall add rule name="flua proxy" dir=in action=allow protocol=TCP localport=8080-8082
 </pre>
 
 <p>The rule belongs to one Python installation — a new venv or a new Python
 version needs its own. Change the port with <code>FLUA_PROXY_PORT</code> in
-<code>.env</code> if 8080 is taken (flua silently moves to the next free
-port — the log line above always names the real one).</p>
+<code>.env</code> if 8080 is taken.</p>
 
 <ul>
 <li><b>macOS.</b> The first time flua's proxy server starts, macOS asks
@@ -133,6 +132,26 @@ port — the log line above always names the real one).</p>
 denied (or never appeared), open System Settings → Network → Firewall →
 Options and allow the Python entry (remove it and re-add if it is stuck
 on blocked). Make sure "Block all incoming connections" is off.</li>
+</ul>
+
+<p><b>Which ports?</b> Two flua features accept inbound connections from the
+HC3, and their defaults differ:</p>
+
+<ul>
+<li><b>The proxy</b> listens on TCP <b>8080</b> (<code>FLUA_PROXY_PORT</code>
+overrides). If 8080 is busy, flua walks to the next free port (it tries up
+to ten) — so opening <b>8080–8082</b> covers the usual case, and more if you
+run several flua instances in parallel. The "proxy connected" log line
+always names the port actually bound; use that when a rule doesn't match.</li>
+<li><b>The FluaHelper</b> listens on a WebSocket whose port is <b>picked by
+the OS</b> by default (<code>--helper-port 0</code>) — there is no fixed
+port to open; the helper QA is told the bound port when it dials back, so
+what matters is that the Python process is allowed to accept incoming
+connections (same Windows/macOS fix above). If you pin
+<code>--helper-port N</code> (only when you need a stable port), open that
+exact port inbound.</li>
+<li><b>The UI viewer</b> (<code>--ui 8090</code>) binds to 127.0.0.1 —
+loopback only; the HC3 never calls it, so it needs no firewall rule.</li>
 </ul>
 
 <p>Quick test for both systems: while flua runs, open
