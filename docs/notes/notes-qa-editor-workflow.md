@@ -68,9 +68,11 @@ setting was needed; the files are there by default.
   conflict warning. The controller-side hash is the file BELOW the EOH
   divider — exactly what qa_export uploads. Unpack no longer stacks a
   generated envelope over the controller's own header: a header-carrying
-  main keeps its header (patched only for the UI rows, the --%%file map,
-  and the deviceId/qaFile pins — one EOH, no duplication), so the file IS
-  the export; only headerless mains (HC3-web-created) get a generated,
+  main keeps its header (patched only for the identity/UI/file parts that
+  can drift: name/type from the device, the UI rows, the --%%var values,
+  the --%%file map, and the deviceId/qaFile pins; run-mode directives are
+  dropped so a download is mode-agnostic — one EOH, no duplication), so
+  the file IS the export; only headerless mains (HC3-web-created) get a generated,
   marker-carrying envelope that qa_export strips back off, and extras'
   prepended metadata is stripped the same way (pinned by
   test_export_strips_the_generated_unpack_envelope). The

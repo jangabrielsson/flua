@@ -2022,21 +2022,23 @@ class LuaEngine:
         main = next((f for f in files if f.get("isMain") or f.get("name") == "main"), None)
         if main is None:
             return None, "fqa package has no main file"
-        meta = [f"--%%name:{fqa.get('name') or 'QuickApp'}"]
+        identity = [f"--%%name:{fqa.get('name') or 'QuickApp'}"]
         device_type = fqa.get("type")
         if device_type and device_type != "QuickApp":  # legacy marker: no type
-            meta.append(f"--%%type:{device_type}")
+            identity.append(f"--%%type:{device_type}")
         initial = fqa.get("initialProperties")
+        property_lines: list[str] = []
+        var_lines: list[str] = []
         ui_rows: list[str] = []
         if isinstance(initial, dict):
             for key, value in initial.items():
                 if isinstance(value, (str, int, float, bool)) or value is None:
-                    meta.append(f"--%%property:{key}={LuaEngine._lua_scalar(value)}")
+                    property_lines.append(f"--%%property:{key}={LuaEngine._lua_scalar(value)}")
             variables = initial.get("quickAppVariables")
             if isinstance(variables, list):
                 for var in variables:
                     if isinstance(var, dict) and var.get("name"):
-                        meta.append(f"--%%var:{var['name']}={lua_literal(var.get('value'))}")
+                        var_lines.append(f"--%%var:{var['name']}={lua_literal(var.get('value'))}")
             if initial.get("useUiView") is False:
                 ui_rows.append("--%%useUiView:false")
             for row in ui_to_u_rows(
@@ -2085,6 +2087,12 @@ class LuaEngine:
         # the drift-prone directives always come from the unpacked reality,
         # never from a possibly-stale file header
         drop = (
+            "--%%name:",
+            "--%%type:",
+            "--%%mode:",
+            "--%%offline:",  # legacy mode alias: a download must be mode-agnostic
+            "--%%proxy:",
+            "--%%var:",  # the metadata's current value wins on round trip
             "--%%u:",
             "--%%useUiView:",
             "--%%file:",
@@ -2097,9 +2105,13 @@ class LuaEngine:
         )
         if directives:
             kept = [line for line in directives if not line.strip().startswith(drop)]
-            final = kept + ui_rows + file_entries + pins + ["--%%fqafiles:true"]
+            final = identity + kept + var_lines + ui_rows + file_entries + pins + [
+                "--%%fqafiles:true"
+            ]
         else:
-            final = ["--%%flua-envelope:true"] + meta + ui_rows + file_entries + pins + [
+            final = [
+                "--%%flua-envelope:true"
+            ] + identity + property_lines + var_lines + ui_rows + file_entries + pins + [
                 "--%%fqafiles:true"
             ]
         if device_id is not None:
