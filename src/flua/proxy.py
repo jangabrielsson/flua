@@ -75,7 +75,7 @@ function QuickApp:CONNECT(con)
     -- PC surfaces as a local warning instead of a silent miss on the first
     -- UI/action event (the callback is otherwise only exercised lazily)
     net.HTTPClient():request("http://" .. ip .. ":" .. port .. "/api/flua/proxy/ping/" .. self.id, {
-      options = { method = "GET", timeout = 5 },
+      options = { method = "GET", headers = {} },
       success = function() self:debug("callback ping ok") end,
       error = function(err) self:error("callback ping failed: " .. tostring(err)) end,
     })
