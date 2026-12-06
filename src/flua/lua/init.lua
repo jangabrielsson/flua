@@ -71,6 +71,14 @@ local function sanitizeMsg(v)
     return table.concat(out)
   elseif tv == "table" then
     local t = {}
+    -- rebuilds must keep the json array marker: an EMPTY marked array
+    -- ({ __isArray=true } via json.array()/InitArray) is otherwise rebuilt
+    -- as a plain empty table, and the bridge encodes it as {} (object)
+    -- instead of [] — the argless child-action drop.
+    local mt = getmetatable(v)
+    if mt and mt.__isArray then
+      setmetatable(t, { __isArray = true })
+    end
     for k, val in pairs(v) do
       t[sanitizeMsg(k)] = sanitizeMsg(val)
     end

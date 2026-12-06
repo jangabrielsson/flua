@@ -1336,3 +1336,39 @@ async def test_proxy_action_handler_forwards_argless_args_as_array(tmp_path, cap
         assert '"args":{}' not in out
     finally:
         await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_proxy_create_child_device_forwards_argless_binding_as_array(
+    tmp_path, capsys, mock_hc3, monkeypatch
+) -> None:
+    # the argless child-button report: an empty marked args=[] must reach the
+    # HC3's createChildDevice as a JSON ARRAY. The sanitizeMsg rebuild on the
+    # bridge used to strip the json-array marker, so the empty args became {}
+    # and the HC3 dropped the press.
+    set_hc3_env(monkeypatch, tmp_path, mock_hc3)
+    script = tmp_path / "main.lua"
+    script.write_text(
+        "--%%name:Probe\n"
+        "--%%type:com.fibaro.deviceController\n"
+        "--%%mode:proxy\n"
+        "--%%rsrc:uiA:{button='b',text='B',onReleased='b1'}\n"
+        "function QuickApp:onInit()\n"
+        "  self:createChildDevice({name='c',type='com.fibaro.deviceController',"
+        "initialProperties={uiView=fibaro.RSRC.uiA}})\n"
+        "end\n"
+    )
+    engine = LuaEngine(api_mode="remote")
+    await engine.start()
+    try:
+        engine.load_qa_file(str(script))
+        await wait_until(
+            lambda: any(p == "/api/plugins/createChildDevice" for _, p, _ in _MockHc3.requests)
+        )
+        for _, path, body in _MockHc3.requests:
+            if path == "/api/plugins/createChildDevice":
+                ui = body["initialProperties"]["uiView"]
+                args = ui[0]["components"][0]["eventBinding"]["onReleased"][0]["params"]["args"]
+                assert args == [], repr(args)
+    finally:
+        await engine.stop()
