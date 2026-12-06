@@ -35,6 +35,7 @@
 --  {button="b3",text="3",onReleased="press"},{button="b4",text="4",onReleased="press"},
 --  {button="b5",text="5",onReleased="press"},{button="b6",text="6",onReleased="press"}}
 --%%rsrc:uiC:{image="art",url="https://placehold.co/120x48?text=flua"}
+--%%mode:proxy
 
 Child = {}
 class "Child"(QuickAppChild)

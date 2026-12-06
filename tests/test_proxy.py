@@ -1304,3 +1304,35 @@ async def test_proxy_callback_ping_silences_the_warning(
         assert "check the firewall" not in capsys.readouterr().out
     finally:
         await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_proxy_action_handler_forwards_argless_args_as_array(tmp_path, capsys) -> None:
+    # the proxy's own code (PROXY_LUA) runs its actionHandler — the one
+    # thing the mock HC3 cannot exercise. An argless action must cross the
+    # bridge as {"args":[]}, not {"args":{}} — the HC3's json turns an
+    # empty Lua table into an object, which the emulator's action route
+    # drops (the argless child-button report).
+    from flua.proxy import PROXY_LUA
+
+    script = tmp_path / "proxy.lua"
+    script.write_text(
+        PROXY_LUA
+        + "\n"
+        + "local http = net.HTTPServer()\n"
+        + "http:listen(0, function(req) print('BODY', req.body) return nil end)\n"
+        + "setTimeout(function()\n"
+        + "  quickApp:CONNECT({ip='127.0.0.1', port=http.port})\n"
+        + "  quickApp:actionHandler({actionName='turnOn', args={}, deviceId=5})\n"
+        + "end, 20)\n"
+        + "setTimeout(function() exit(0) end, 600)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.load_qa_file(str(script))
+        out = await wait_for_output(capsys, "BODY", timeout=5.0)
+        assert 'BODY {"args":[]}' in out, out
+        assert '"args":{}' not in out
+    finally:
+        await engine.stop()

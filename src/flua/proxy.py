@@ -102,7 +102,14 @@ function QuickApp:actionHandler(action)
     return self:callAction(action.actionName, table.unpack(action.args or {}))
   end
   if not actionUrl then self:error("proxy not connected to emulator") return end
-  local data = { args = action.args or {} }
+  -- argless actions carry an EMPTY args table; json.encode turns that into
+  -- {} (object) — the emulator's action route expects an array. Mark it so
+  -- it crosses as [], not {} (the argless child-button drop).
+  local args = action.args or {}
+  if type(args) == "table" and next(args) == nil then
+    args = json.array()
+  end
+  local data = { args = args }
   net.HTTPClient():request(string.format(actionUrl, action.deviceId, action.actionName), {
     options = {
       method = "POST",
