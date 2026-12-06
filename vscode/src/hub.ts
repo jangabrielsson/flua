@@ -382,17 +382,17 @@ function sha256Text(text: string): string {
   return crypto.createHash("sha256").update(text).digest("hex");
 }
 
-/** The controller's file content: everything below the first EOH divider
- * (minus following blank lines) — exactly what qa_export uploads (the
- * envelope is local run-config and is stripped back off). Without an EOH
- * divider the whole file is the content. */
+/** The controller's file content — exactly what qa_export uploads. A kept
+ * header travels whole; a generated envelope (--%%flua-envelope marker) is
+ * stripped back off on export, so its content is the post-EOH slice. */
 function controllerContent(file: string): string {
   const text = fs.readFileSync(file, "utf-8");
-  const match = text.match(/^--\s+-+\s*EOH\s*-+\s*$/m);
-  if (!match || match.index === undefined) {
+  const eoh = text.match(/^--\s+-+\s*EOH\s*-+\s*$/m);
+  const header = eoh ? text.slice(0, eoh.index) : text;
+  if (!/^--%%\s*flua-envelope\s*:/m.test(header) || !eoh || eoh.index === undefined) {
     return text;
   }
-  const rest = text.slice(match.index + match[0].length);
+  const rest = text.slice(eoh.index + eoh[0].length);
   return rest.replace(/^(?:[ \t]*\r?\n)+/, "");
 }
 

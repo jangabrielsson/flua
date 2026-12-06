@@ -39,9 +39,7 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         merge_identity_properties(fqa, device)
     directory = args.directory or str(fqa.get("name") or f"qa{args.qa_id}")
     os.makedirs(directory, exist_ok=True)
-    main_path, err = engine.fqa_to_files(
-        fqa, directory, device_id=args.qa_id, strip_header=True
-    )
+    main_path, err = engine.fqa_to_files(fqa, directory, device_id=args.qa_id)
     if err is not None:
         parser.error(f"cannot unpack: {err}")
     print(f"downloaded QA {args.qa_id} ({fqa.get('name')}) to {directory}/ (main: {main_path})")

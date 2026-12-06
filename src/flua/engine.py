@@ -2004,27 +2004,17 @@ class LuaEngine:
         fqa: dict[str, Any],
         directory: str,
         device_id: int | None = None,
-        strip_header: bool = False,
     ) -> tuple[str | None, str | None]:
-        """Unpack a .fqa package into ``directory``: the generated main file
-        carries --%% directives (name, type, properties, --%%u UI rows, files),
-        the extras keep their assigned names. The result loads as a normal
-        flua project (this is also what import_qa uses internally).
+        """Unpack a .fqa package into ``directory``.
 
-        With ``device_id`` (the downloadQA case) every file is named
-        ``<sanitized-QA-name>_<file>_<id>.lua`` — several downloaded QAs can
-        share one directory without colliding, and the file names carry the
-        HC3 id back for later updates. Each file also gets
-        ``--%%deviceId``/``--%%qaFile`` header lines (in the generated main
-        header, or atop each extra file) — the metadata --tool uploadFile
-        reads to push a single file back to its QA. Without it (plain
-        unpack), every file is ``<sanitized-QA-name>_<file>.lua`` — the same
-        pattern without the id, so an unpacked project and a downloaded one
-        line up (several unpacked QAs can share a directory too).
-
-        ``strip_header`` drops a leading --%% header from the main's content
-        before the regenerated one is prepended (downloaded QAs may carry
-        outdated directives).
+        The main file keeps the controller's own --%% header when it has one
+        (the QA was developed with flua), patched only where the header can
+        drift from the device state: the UI rows (the HC3 editor's changes
+        live in initialProperties, not in the file), the --%%file map (the
+        unpacked disk names), and the deviceId/qaFile pins. A file without a
+        header (created in the HC3 web editor) gets a generated one. Extras
+        keep their assigned names and, with ``device_id``, the uploadFile
+        metadata lines.
         """
         files = fqa.get("files")
         if not isinstance(files, list) or not files:
@@ -2032,29 +2022,31 @@ class LuaEngine:
         main = next((f for f in files if f.get("isMain") or f.get("name") == "main"), None)
         if main is None:
             return None, "fqa package has no main file"
-        header = [f"--%%name:{fqa.get('name') or 'QuickApp'}"]
+        meta = [f"--%%name:{fqa.get('name') or 'QuickApp'}"]
         device_type = fqa.get("type")
         if device_type and device_type != "QuickApp":  # legacy marker: no type
-            header.append(f"--%%type:{device_type}")
+            meta.append(f"--%%type:{device_type}")
         initial = fqa.get("initialProperties")
+        ui_rows: list[str] = []
         if isinstance(initial, dict):
             for key, value in initial.items():
                 if isinstance(value, (str, int, float, bool)) or value is None:
-                    header.append(f"--%%property:{key}={LuaEngine._lua_scalar(value)}")
+                    meta.append(f"--%%property:{key}={LuaEngine._lua_scalar(value)}")
             variables = initial.get("quickAppVariables")
             if isinstance(variables, list):
                 for var in variables:
                     if isinstance(var, dict) and var.get("name"):
-                        header.append(f"--%%var:{var['name']}={lua_literal(var.get('value'))}")
+                        meta.append(f"--%%var:{var['name']}={lua_literal(var.get('value'))}")
             if initial.get("useUiView") is False:
-                header.append("--%%useUiView:false")
+                ui_rows.append("--%%useUiView:false")
             for row in ui_to_u_rows(
                 ui_view=initial.get("uiView"),
                 view_layout=initial.get("viewLayout"),
                 ui_callbacks=initial.get("uiCallbacks"),
             ):
-                header.append(f"--%%u:{row}")
+                ui_rows.append(f"--%%u:{row}")
         prefix = sanitize_filename(str(fqa.get("name") or "QuickApp"))
+        file_entries: list[str] = []
         for entry in files:
             if entry is main:
                 continue
@@ -2080,41 +2072,63 @@ class LuaEngine:
                 )
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(content)
-            header.append(f"--%%file:{disk_name},{name}")
+            file_entries.append(f"--%%file:{disk_name},{name}")
+        pins: list[str] = []
         if device_id is not None:
-            header.append(f"--%%{DEVICE_ID_DIRECTIVE}:{device_id}")
-            header.append(f"--%%{QA_FILE_DIRECTIVE}:main")
-        # mark the file lines as package-derived: the HC3-editor name rule
-        # (>=3 chars, identifier-like) applies to AUTHOR-declared names —
-        # packages may carry any name the HC3 accepted, and flua must open them
-        header.append("--%%fqafiles:true")
-        header.insert(0, "--%%flua-envelope:true")
-        header.append("-- --------------- EOH ---------------")
+            pins = [
+                f"--%%{DEVICE_ID_DIRECTIVE}:{device_id}",
+                f"--%%{QA_FILE_DIRECTIVE}:main",
+            ]
         content = str(main.get("content") or "")
-        if strip_header:
-            content = LuaEngine._strip_directive_header(content)
+        leading, body = LuaEngine._split_leading_header(content)
+        directives = [line for line in leading if line.strip().startswith("--%%")]
+        # the drift-prone directives always come from the unpacked reality,
+        # never from a possibly-stale file header
+        drop = (
+            "--%%u:",
+            "--%%useUiView:",
+            "--%%file:",
+            "--%%rsrc:",  # synthesized into <name>_rsrc.lua on export — the
+            # compiled file is the single source of truth on unpack
+            f"--%%{DEVICE_ID_DIRECTIVE}:",
+            f"--%%{QA_FILE_DIRECTIVE}:",
+            "--%%flua-envelope:",
+            "--%%fqafiles:",
+        )
+        if directives:
+            kept = [line for line in directives if not line.strip().startswith(drop)]
+            final = kept + ui_rows + file_entries + pins + ["--%%fqafiles:true"]
+        else:
+            final = ["--%%flua-envelope:true"] + meta + ui_rows + file_entries + pins + [
+                "--%%fqafiles:true"
+            ]
         if device_id is not None:
             main_name = f"{prefix}_main_{device_id}.lua"
         else:
             main_name = f"{prefix}_main.lua"
         main_path = os.path.join(directory, main_name)
+        main_text = "\n".join(final) + "\n-- --------------- EOH ---------------\n" + body
         with open(main_path, "w", encoding="utf-8") as handle:
-            handle.write("\n".join(header) + "\n" + content)
+            handle.write(main_text)
         return main_path, None
 
     @staticmethod
-    def _strip_directive_header(content: str) -> str:
-        """Drop a leading --%% header (with EOH markers and blank lines) from
-        QA content — the regenerated header replaces it; old directives from
-        the HC3 may be outdated."""
+    def _split_leading_header(content: str) -> tuple[list[str], str]:
+        """Split a QA file into (leading --%%/EOH/blank lines, the rest).
+        The leading block is the header; the rest is the code, byte-verbatim
+        from its first line (trailing newline preserved)."""
         lines = content.splitlines()
-        while lines:
-            stripped = lines[0].strip()
+        i = 0
+        while i < len(lines):
+            stripped = lines[i].strip()
             if stripped.startswith("--%%") or _is_eoh(stripped) or not stripped:
-                lines.pop(0)
+                i += 1
             else:
                 break
-        return "\n".join(lines)
+        body = "\n".join(lines[i:])
+        if body and content.endswith("\n") and not body.endswith("\n"):
+            body += "\n"
+        return lines[:i], body
 
     @staticmethod
     def _strip_envelope(source: str, is_main: bool) -> str:

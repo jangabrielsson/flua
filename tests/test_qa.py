@@ -3077,12 +3077,13 @@ async def test_setinterval_error_callback_routes_each_tick(tmp_path, capsys) -> 
 @pytest.mark.asyncio
 async def test_export_strips_the_generated_unpack_envelope(tmp_path) -> None:
     # download->edit->upload round trips must keep the controller's files
-    # byte-stable: the unpack envelope (--%%flua-envelope marker) is local
-    # run-config and qa_export strips it back off — the exported main equals
-    # the original controller file exactly, extras lose the prepended
-    # metadata, and hand-written files without the marker pass through
+    # stable: a header-carrying main keeps its own header (patched for UI,
+    # file map and pins — ONE EOH, no generated envelope on top), so the
+    # export is the file itself; headerless mains get a marked envelope that
+    # export strips; extras lose their prepended metadata.
     original_main = (
         "--%%name:ListFuns\n"
+        "--%%description:kept custom\n"  # header-only directive: must survive
         "--%%deviceId:54\n"
         "--%%qaFile:main\n"
         "-- --------------- EOH ---------------\n"
@@ -3104,14 +3105,18 @@ async def test_export_strips_the_generated_unpack_envelope(tmp_path) -> None:
         main_path, err = engine.fqa_to_files(fqa, str(tmp_path), device_id=57)
         assert err is None, err
         disk = (tmp_path / "ListFuns_main_57.lua").read_text()
-        assert "--%%flua-envelope:true" in disk  # the local envelope is marked
+        # the user's header is kept, patched — exactly one EOH, no envelope
+        assert disk.count("-- --------------- EOH ---------------") == 1
+        assert "--%%description:kept custom" in disk
+        assert "--%%deviceId:57" in disk and "--%%deviceId:54" not in disk
+        assert "--%%file:ListFuns_foo_57.lua,foo" in disk
+        assert "--%%flua-envelope:true" not in disk
         qa_id, load_err = engine.load_qa_file(main_path)
         assert load_err is None, load_err
         export = engine.qa_export(qa_id)
         by_name = {f["name"]: f["content"] for f in export["files"]}
-        assert by_name["main"] == original_main  # byte-verbatim controller file
+        assert by_name["main"] == disk  # the file IS the export (no envelope)
         assert by_name["foo"] == "FOO = true\n"  # no deviceId/qaFile metadata lines
-        assert "flua-envelope" not in by_name["main"] + by_name["foo"]
         # stable: a second export is identical
         export2 = engine.qa_export(qa_id)
         assert {f["name"]: f["content"] for f in export2["files"]} == by_name
