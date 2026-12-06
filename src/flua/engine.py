@@ -1650,8 +1650,12 @@ class LuaEngine:
         surfaces the failure up front)."""
 
         async def check() -> None:
-            grace = getattr(self, "proxy_ping_grace", 4.0)
+            grace = getattr(self, "proxy_ping_grace", 12.0)
             await asyncio.sleep(grace)
+            # generous grace: the HC3's CONNECT ping can lag several seconds
+            # behind the deploy (it travels controller -> PC over the LAN),
+            # so a short window fires the firewall warning before the ping
+            # arrives. A real block never arrives, so a late warning is fine.
             pinged = self.api.state.proxy_pings.get(qa_id, 0.0)
             if pinged < time.time() - grace:
                 self.post_log(
