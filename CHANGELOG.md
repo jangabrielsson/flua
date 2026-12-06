@@ -4,6 +4,15 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.218] - 2026-12-06
+
+### Changed
+- unpack: keep the QA's declared name/type and --%%var defaults
+- unpack: patch identity/mode/var from the device — the kept header is the QA's author intent, not its live state
+- unpack: keep the controller's own header — one EOH, patched in place
+- proxy: CONNECT round-trip ping surfaces a blocked callback path (firewall)
+- vscode: the deviceId pin lives in the generated envelope — unpack --device-id
+
 ## [0.1.217] - 2026-12-05
 
 ### Changed
