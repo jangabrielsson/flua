@@ -1672,7 +1672,7 @@ class LuaEngine:
             if pinged == before:
                 self.post_log(
                     "warning",
-                    f"flua: {name}_Proxy deployed but its callback to "
+                    f"flua: {name}_Proxy callback to "
                     f"http://{ip}:{port} did not arrive — check the firewall",
                 )
 
