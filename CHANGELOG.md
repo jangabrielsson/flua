@@ -4,6 +4,12 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.222] - 2026-12-06
+
+### Fixed
+- uiView empty LIST fields cross the bridge as arrays, not objects
+- v2 select always carries values=[] — the HC3 rejects a uiView whose select lacks it
+
 ## [0.1.221] - 2026-12-06
 
 ### Changed
