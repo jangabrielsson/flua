@@ -4,6 +4,13 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.219] - 2026-12-06
+
+### Changed
+- troubleshooting audit — proxy ping warning, --tool log, PEP 668 installs
+- troubleshooting — the exact ports the HC3 needs inbound (proxy + helper)
+- forum post — what happens when you upload and download a QA (the header story)
+
 ## [0.1.218] - 2026-12-06
 
 ### Changed
