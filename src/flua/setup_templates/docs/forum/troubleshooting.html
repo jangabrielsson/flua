@@ -77,6 +77,19 @@ first time). <code>--force-reinstall</code> overrides "already satisfied",
 and <code>--no-cache-dir</code> rules out a corrupted download. Verify with
 <code>flua --version</code>.</p>
 
+<p>On Linux (and some macOS) Python builds, pip may instead refuse with
+<code>externally-managed-environment</code> — that is the OS protecting its
+own Python. The clean fix is a virtualenv:</p>
+
+<pre>
+python3 -m venv .venv
+.venv/bin/pip install fibaro-flua          # .venv\Scripts on Windows
+</pre>
+
+<p>…and run <code>.venv/bin/flua</code>. Only if you deliberately want a
+system-wide install, add <code>--break-system-packages</code> to the pip
+command.</p>
+
 <h3>5. Proxy mode: the device is on the HC3, but buttons do nothing</h3>
 
 <p>Proxy mode (<code>--%%mode:proxy</code>) runs your QA on the laptop while
@@ -154,6 +167,18 @@ exact port inbound.</li>
 loopback only; the HC3 never calls it, so it needs no firewall rule.</li>
 </ul>
 
+<p>Since 0.1.218 flua probes that path up front: right after the proxy is
+deployed it does one round-trip back to the emulator, and if it never
+arrives you get a named warning instead of a silent miss:</p>
+
+<pre>
+flua: MyQA_Proxy deployed but its callback to http://192.168.1.23:8080 did not arrive — check the firewall
+</pre>
+
+<p>If you see that, the network path is the problem — no need to press
+anything to find out. (It also fires once per QA, so a machine with no
+firewall trouble stays quiet.)</p>
+
 <p>Quick test for both systems: while flua runs, open
 <code>http://&lt;your-ip&gt;:8080/</code> in a browser on your <i>phone</i>
 (same Wi-Fi). Any answer — even "not found" — proves the network path is
@@ -197,6 +222,9 @@ located.</li>
 easy to search; and the engine keeps its own diary at
 <code>http://localhost:&lt;ui-port&gt;/flua/systemLog</code> when the
 viewer runs.</li>
+<li><code>flua --tool log &lt;id&gt;</code> — stream the HC3's own debug
+messages for that QA; the fastest way to see what actually happened when
+you uploaded or ran it on the controller.</li>
 <li>Your QA's own <code>self:debug("...")</code> lines — plus
 <code>--%%debug:refreshState=true,api=true,http=true,ws=true</code> in the
 header to see every event and API call the emulator sees.</li>
