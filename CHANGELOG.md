@@ -4,6 +4,11 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.224] - 2026-12-06
+
+### Fixed
+- WebSocket constructor takes no arguments (HC3 parity)
+
 ## [0.1.223] - 2026-12-06
 
 ### Changed
