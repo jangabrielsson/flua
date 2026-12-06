@@ -1256,3 +1256,51 @@ async def test_proxy_update_view_routes_through_the_proxy_action(
         "propertyName": "text",
         "newValue": "after",
     }
+
+
+@pytest.mark.asyncio
+async def test_proxy_callback_ping_warns_when_the_hc3_cannot_reach_us(
+    tmp_path, capsys, mock_hc3, monkeypatch
+) -> None:
+    # the HC3 proxy's CONNECT round-trip probe never arrived -> the local
+    # warning names the firewall (the HC3->PC direction is otherwise only
+    # exercised lazily on the first UI/action event)
+    set_hc3_env(monkeypatch, tmp_path, mock_hc3)
+    engine = LuaEngine(api_mode="remote")
+    engine.proxy_ping_grace = 0.3
+    await engine.start()
+    try:
+        qa_id, err = engine.load_qa_file(str(write_script(tmp_path)))
+        assert err is None, err
+        await wait_until(lambda: _MockHc3.seen("POST", "/api/devices/100/action/CONNECT"))
+        out = await wait_for_output(capsys, "did not arrive — check the firewall")
+        assert "did not arrive — check the firewall" in out
+        assert engine.api.state.proxy_pings.get(qa_id) is None
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_proxy_callback_ping_silences_the_warning(
+    tmp_path, capsys, mock_hc3, monkeypatch
+) -> None:
+    # the probe lands before the grace elapses -> no firewall warning
+    set_hc3_env(monkeypatch, tmp_path, mock_hc3)
+    engine = LuaEngine(api_mode="remote")
+    engine.proxy_ping_grace = 0.3
+    await engine.start()
+    try:
+        qa_id, err = engine.load_qa_file(str(write_script(tmp_path)))
+        assert err is None, err
+        await wait_until(lambda: _MockHc3.seen("POST", "/api/devices/100/action/CONNECT"))
+        port = engine._proxy_server.port
+        await asyncio.to_thread(
+            urllib.request.urlopen,
+            f"http://127.0.0.1:{port}/api/flua/proxy/ping/{qa_id}",
+            timeout=5,
+        )
+        assert engine.api.state.proxy_pings.get(qa_id)
+        await asyncio.sleep(0.7)  # past the grace
+        assert "check the firewall" not in capsys.readouterr().out
+    finally:
+        await engine.stop()

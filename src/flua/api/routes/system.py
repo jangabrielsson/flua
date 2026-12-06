@@ -873,3 +873,17 @@ def profile_activate(state: SimState, req: ApiRequest) -> tuple[Any, int]:
     for profile in state.profiles.values():
         profile["active"] = profile["id"] == profile_id
     return None, 202
+
+
+def proxy_ping(state: SimState, req: ApiRequest) -> tuple[Any, int]:
+    """GET /flua/proxy/ping/{id} — the HC3 proxy's CONNECT round-trip probe.
+
+    The proxy calls this once after CONNECT; a blocked PC firewall means
+    the request never arrives, which the engine turns into a local warning.
+    """
+    try:
+        device_id = int(req.path_params.get("id"))
+    except (TypeError, ValueError):
+        return None, 400
+    state.record_proxy_ping(device_id, time.time())
+    return {"ok": True}, 200

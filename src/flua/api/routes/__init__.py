@@ -109,6 +109,7 @@ from .system import (
     profile_get,
     profiles_list,
     proxy_get,
+    proxy_ping,
     refresh_states,
     room_get,
     rooms_list,
@@ -128,6 +129,7 @@ ROUTES: list[tuple[str, str, Handler]] = [
     ("GET", "/devices", devices_list),
     ("GET", "/flua/devices", flua_devices_list),  # flua-only viewer channel
     ("GET", "/flua/theme", flua_theme),  # the viewer's default colors (from .flua.lua)
+    ("GET", "/flua/proxy/ping/{id}", proxy_ping),  # HC3 proxy CONNECT round-trip (firewall probe)
     ("POST", "/devices", device_create),  # flua extension: base device from the type skeleton
     ("GET", "/devices/{id}", device_get),
     ("PUT", "/devices/{id}", device_update),

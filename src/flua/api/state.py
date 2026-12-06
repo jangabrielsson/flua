@@ -124,6 +124,10 @@ class SimState:
 
     def __init__(self, seed: dict[str, Any] | None = None) -> None:
         self.devices: dict[int, dict[str, Any]] = {}
+        # proxy-mode callback probes: qa_id -> last /api/proxy/ping timestamp
+        # (the HC3 proxy's CONNECT round-trip check — a firewall on the PC
+        # shows up as a missing ping)
+        self.proxy_pings: dict[int, float] = {}
         self.plugin_variables: dict[int, dict[str, dict[str, Any]]] = {}  # qa_id -> {name: var}
         self.rooms: dict[int, dict[str, Any]] = {}
         self.sections: dict[int, dict[str, Any]] = {}
@@ -861,6 +865,10 @@ class SimState:
     def mark_proxy(self, device_id: Any) -> None:
         """Mark a device as owned by the real HC3 (a proxy-mode QA/child)."""
         self.proxy_ids.add(int(device_id))
+
+    def record_proxy_ping(self, device_id: Any, timestamp: float) -> None:
+        """Record an HC3 proxy's callback round-trip probe."""
+        self.proxy_pings[int(device_id)] = float(timestamp)
 
     def is_proxy(self, device_id: Any) -> bool:
         try:

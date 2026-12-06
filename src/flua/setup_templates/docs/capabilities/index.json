@@ -941,6 +941,11 @@
         "status": "extension"
       },
       {
+        "method": "GET",
+        "path": "/flua/proxy/ping/{id}",
+        "status": "extension"
+      },
+      {
         "method": "DELETE",
         "path": "/flua/systemLog",
         "status": "extension"

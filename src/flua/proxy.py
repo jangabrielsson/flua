@@ -70,6 +70,14 @@ function QuickApp:CONNECT(con)
   if ip and port then
     actionUrl = "http://" .. ip .. ":" .. port .. "/api/devices/%s/action/%s"
     uiUrl = "http://" .. ip .. ":" .. port .. "/api/plugins/callUIEvent"
+    -- round-trip probe: one GET back to the emulator, so a firewall on the
+    -- PC surfaces as a local warning instead of a silent miss on the first
+    -- UI/action event (the callback is otherwise only exercised lazily)
+    net.HTTPClient():request("http://" .. ip .. ":" .. port .. "/api/flua/proxy/ping/" .. self.id, {
+      options = { method = "GET", timeout = 5 },
+      success = function() self:debug("callback ping ok") end,
+      error = function(err) self:error("callback ping failed: " .. tostring(err)) end,
+    })
   end
   self:debug("Connected to emulator at " .. tostring(ip) .. ":" .. tostring(port))
 end

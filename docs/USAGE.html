@@ -1623,7 +1623,11 @@ the proxy's callbacks.</p>
 <p>The emulator listens for callbacks on all interfaces, port 8080 by default
 (<code>FLUA_PROXY_PORT</code> in the .env chain overrides it; busy ports fall back to
 the next free one). Your machine and the HC3 must be on the same network,
-and your firewall must let the controller reach that port.</p>
+and your firewall must let the controller reach that port. The proxy now
+probes that path at <code>CONNECT</code> time (one GET back to the emulator): if the
+round-trip never arrives, flua logs
+<code>… did not arrive — check the firewall</code> locally instead of failing silently
+on the first button press.</p>
 <h3 id="mode-comparison">Mode comparison</h3>
 <p>flua picks one of three modes per run: an explicit <code>--api local|remote</code> wins,
 then the main QA's directives (<code>--%%mode:...</code> — <code>-D</code> flags and

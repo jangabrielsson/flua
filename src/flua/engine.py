@@ -1635,11 +1635,34 @@ class LuaEngine:
                 f"flua: proxy connected — {name}_Proxy ({qa_id}) sends "
                 f"actions and UI events to http://{ip}:{port}",
             )
+            self._arm_proxy_ping_check(qa_id, name, ip, port)
         else:
             logger.warning(
                 "proxy CONNECT failed (HTTP %s): the HC3 proxy cannot reach the emulator",
                 status,
             )
+
+    def _arm_proxy_ping_check(self, qa_id: int, name: str, ip: str, port: int) -> None:
+        """The proxy's CONNECT round-trip: after a short grace, warn when the
+        HC3's callback probe never reached the emulator (the usual culprit is
+        a firewall on the machine running flua — the HC3->PC direction only
+        gets exercised lazily on the first UI/action event, so the ping
+        surfaces the failure up front)."""
+
+        async def check() -> None:
+            grace = getattr(self, "proxy_ping_grace", 4.0)
+            await asyncio.sleep(grace)
+            pinged = self.api.state.proxy_pings.get(qa_id, 0.0)
+            if pinged < time.time() - grace:
+                self.post_log(
+                    "warning",
+                    f"flua: {name}_Proxy deployed but its callback to "
+                    f"http://{ip}:{port} did not arrive — check the firewall",
+                )
+
+        task = asyncio.create_task(check(), name="flua-proxy-ping-check")
+        self._proxy_tasks.add(task)
+        task.add_done_callback(self._proxy_tasks.discard)
 
     def restart_qa(self, qa_id: int) -> None:
         """Re-run a QA's code (after a file change). Timers are cancelled,
