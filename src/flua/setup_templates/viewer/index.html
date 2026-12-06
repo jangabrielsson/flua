@@ -1277,7 +1277,9 @@ function walkComponents(rows, fn) {
       fn(c);
       if (c.type === "tabView") {
         for (const tab of c.tabs || []) walkComponents(tab.components || [], fn);
-      } else if (c.type === "collapsible") {
+      } else if (c.type === "vertical" || c.type === "collapsible") {
+        // a column nests rows (the HC3's vertical container), so its
+        // components are themselves rows — walk them like the outer rows
         walkComponents(c.components || [], fn);
       }
     }
