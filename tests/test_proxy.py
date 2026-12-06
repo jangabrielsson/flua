@@ -1353,6 +1353,52 @@ async def test_proxy_action_handler_forwards_argless_args_as_array(tmp_path, cap
 
 
 @pytest.mark.asyncio
+async def test_proxy_update_view_handler_targets_the_action_device(tmp_path) -> None:
+    # the proxy's UPDATEVIEW action carries the TARGET deviceId (the emulated
+    # QA or one of its children). self:updateView would always patch the
+    # proxy's OWN view, so the handler must post /plugins/updateView with the
+    # action's deviceId — a child's updateView otherwise lands on the proxy
+    # (which has no such element) and the child stays stale on the controller.
+    from flua.proxy import PROXY_LUA
+
+    script = tmp_path / "proxy.lua"
+    script.write_text(
+        PROXY_LUA
+        + "\n"
+        + "setTimeout(function()\n"
+        + "  quickApp:actionHandler({actionName='UPDATEVIEW',"
+        + " args={{componentName='B3', propertyName='text', newValue='hi'}},"
+        + " deviceId=77})\n"
+        + "end, 20)\n"
+        + "setTimeout(function() exit(0) end, 600)\n"
+    )
+    engine = LuaEngine()
+    # the child device the action targets: 77 is NOT the proxy's own id
+    engine.api.state.devices[77] = {
+        "id": 77,
+        "name": "child",
+        "type": "com.fibaro.deviceController",
+        "parentId": 100,
+        "properties": {"uiView": [{"components": [{"name": "B3", "text": "B3", "type": "label"}]}]},
+        "view": {},
+    }
+    await engine.start()
+    try:
+        engine.load_qa_file(str(script))
+        await wait_until(
+            lambda: engine.api.state.devices[77].get("view", {}).get("B3", {}).get("text") == "hi"
+        )
+        # the child got the patch …
+        assert engine.api.state.devices[77]["view"]["B3"]["text"] == "hi"
+        # … and no OTHER device's view was patched (the proxy's own stays clean)
+        for device in engine.api.state.devices.values():
+            if device["id"] != 77:
+                assert not device.get("view") or device["view"].get("B3") is None
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.asyncio
 async def test_proxy_create_child_device_forwards_argless_binding_as_array(
     tmp_path, capsys, mock_hc3, monkeypatch
 ) -> None:

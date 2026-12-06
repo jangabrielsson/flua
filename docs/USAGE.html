@@ -987,6 +987,12 @@ a vertical container of controls):</p>
 --    {{label=&quot;a&quot;,text=&quot;Row A&quot;}},
 --    {{button=&quot;b&quot;,text=&quot;B&quot;,onReleased=&quot;go&quot;}}}}}
 </code></pre>
+<p><code>updateView</code> reaches elements nested inside a <code>vertical</code> (flua's sim and
+viewer recurse through the column's rows). In proxy mode a child's
+<code>updateView</code> is forwarded to the HC3 as an <code>UPDATEVIEW</code> action that targets
+the child's deviceId, so it applies to the child's own view — the proxy
+posts <code>/plugins/updateView</code> with the child's id, exactly as the child's own
+<code>self:updateView</code> would.</p>
 <p>On the real HC3, <code>{{device.properties.x}}</code> templated urls and <code>useProxy</code>
 are resolved by the app client; flua's viewer renders the raw url. The
 viewer loads whatever a browser <code>&lt;img&gt;</code> can — including <code>data:</code> URIs, so

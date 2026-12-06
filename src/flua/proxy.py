@@ -61,7 +61,7 @@ function QuickApp:onInit()
 end
 
 -- Actions the proxy handles itself rather than forwarding to the emulator
-local IGNORE = { MEMORYWATCH = true, APIFUN = true, CONNECT = true, UPDATEVIEW = true }
+local IGNORE = { MEMORYWATCH = true, APIFUN = true, CONNECT = true }
 
 -- Store where the emulator listens for callbacks (survives proxy restarts)
 function QuickApp:CONNECT(con)
@@ -86,12 +86,22 @@ end
 -- The emulated QA's updateView, applied by the proxy's OWN QA: the HC3's
 -- /plugins/updateView rejects external callers (400 'The document is
 -- empty') and other QAs (404) — only the device's own updateView reaches
--- the live UI, so flua routes the update through this action.
-function QuickApp:UPDATEVIEW(uv)
+-- the live UI, so flua routes the update through this action. The action's
+-- deviceId is the TARGET (the emulated QA or one of its children):
+-- self:updateView would always patch the proxy's own view, so post to
+-- /plugins/updateView with the target's id — the exact call the target's
+-- own updateView makes (a child's view is owned by this proxy's process).
+function QuickApp:UPDATEVIEW(deviceId, uv)
   uv = uv or {}
-  self:updateView(uv.componentName, uv.propertyName, uv.newValue)
+  api.post("/plugins/updateView", {
+    deviceId = deviceId or self.id,
+    componentName = uv.componentName,
+    propertyName = uv.propertyName,
+    newValue = uv.newValue,
+  })
   self:debug(
-    "UPDATEVIEW applied: " .. tostring(uv.componentName) .. "."
+    "UPDATEVIEW applied: " .. tostring(deviceId) .. "."
+    .. tostring(uv.componentName) .. "."
     .. tostring(uv.propertyName) .. " = " .. tostring(uv.newValue)
     .. " (" .. type(uv.newValue) .. ")"
   )
@@ -99,6 +109,10 @@ end
 
 -- Forward every device action to the emulator (special actions stay local)
 function QuickApp:actionHandler(action)
+  if action.actionName == "UPDATEVIEW" then
+    local uv = (action.args and action.args[1]) or {}
+    return self:UPDATEVIEW(action.deviceId, uv)
+  end
   if IGNORE[action.actionName] then
     return self:callAction(action.actionName, table.unpack(action.args or {}))
   end
