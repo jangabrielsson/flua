@@ -1239,14 +1239,25 @@ local function startQaInEnv(env, qaId, config, args, loader, sourceName)
     -- json.array()); the decoded config table holds them as unmarked
     -- empties — mark them so json.encode round-trips [] and not {}
     -- (the HC3 app silently drops object args).
+    -- The compiled rsrc crosses Python -> Lua as plain tables (an empty
+    -- Python list and an empty dict become the same empty table), so the
+    -- array-ness of the uiView's LIST fields is re-marked here — an empty
+    -- `args`/`values`/`options`/`components`/`tabs`/`data` must cross the
+    -- bridge back as [], not {}. (The HC3 rejects a select whose `values`
+    -- is an object — the blank-canvas report.)
+    local ARRAY_KEYS = {
+      args = true, values = true, options = true,
+      components = true, tabs = true, data = true,
+    }
     local function markArrays(node)
       if type(node) ~= "table" then return end
-      local args = rawget(node, "args")
-      if type(args) == "table" and not next(args) then
-        json.util.InitArray(args)
-      end
       for k, v in pairs(node) do
-        if type(v) == "table" then markArrays(v) end
+        if type(v) == "table" then
+          if not next(v) and ARRAY_KEYS[k] then
+            json.util.InitArray(v)
+          end
+          markArrays(v)
+        end
       end
     end
     markArrays(rsrc)

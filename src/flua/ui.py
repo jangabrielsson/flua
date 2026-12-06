@@ -548,7 +548,8 @@ def _ui_view_component(el: dict[str, Any], weight: str) -> dict[str, Any]:
         component["step"] = el["step"]
         component["value"] = el["value"]
     if typ in ("select", "multi"):
-        component["options"] = list(el.get("options") or [])
+        options = list(el.get("options") or [])
+        component["options"] = options if options else JsonArray()
         # the 5.221 schema: the current selection lives in `values`
         # (an array) for BOTH modes — a single select carries its
         # one value in it, and a select with NO declared value must
@@ -556,9 +557,10 @@ def _ui_view_component(el: dict[str, Any], weight: str) -> dict[str, Any]:
         # HC3 drops a uiView whose select lacks it)
         if typ == "select":
             value = el.get("value")
-            component["values"] = [] if value in (None, "") else [value]
+            values = [] if value in (None, "") else [value]
         else:
-            component["values"] = list(el.get("values") or [])
+            values = list(el.get("values") or [])
+        component["values"] = values if values else JsonArray()
         component["selectionType"] = "single" if typ == "select" else "multi"
     if typ == "switch":
         component["value"] = el["value"]

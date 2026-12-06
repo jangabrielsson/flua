@@ -1408,3 +1408,39 @@ async def test_proxy_redeploys_when_the_hc3_proxy_is_stale(
         await wait_for_output(capsys, "stale proxy deleted")
     finally:
         await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_proxy_create_child_device_forwards_empty_select_values_as_array(
+    tmp_path, capsys, mock_hc3, monkeypatch
+) -> None:
+    # the blank-canvas report: a select with no declared value must reach the
+    # HC3 with values=[] — the compiled uiView's empty LIST fields cross the
+    # bridge as arrays, not objects
+    set_hc3_env(monkeypatch, tmp_path, mock_hc3)
+    script = tmp_path / "main.lua"
+    script.write_text(
+        "--%%name:Probe\n"
+        "--%%type:com.fibaro.deviceController\n"
+        "--%%mode:proxy\n"
+        "--%%rsrc:uiA:{select='s',text='S',options={{type='option',text='A',value='a'}}}\n"
+        "function QuickApp:onInit()\n"
+        "  self:createChildDevice({name='c',type='com.fibaro.deviceController',"
+        "initialProperties={uiView=fibaro.RSRC.uiA}})\n"
+        "end\n"
+    )
+    engine = LuaEngine(api_mode="remote")
+    await engine.start()
+    try:
+        engine.load_qa_file(str(script))
+        await wait_until(
+            lambda: any(p == "/api/plugins/createChildDevice" for _, p, _ in _MockHc3.requests)
+        )
+        for _, path, body in _MockHc3.requests:
+            if path == "/api/plugins/createChildDevice":
+                ui = body["initialProperties"]["uiView"]
+                select = ui[0]["components"][0]
+                assert select["values"] == [], repr(select["values"])
+                assert select["options"] == [{"type": "option", "text": "A", "value": "a"}]
+    finally:
+        await engine.stop()
