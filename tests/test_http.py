@@ -298,6 +298,33 @@ async def test_http_client_constructor_timeout(tmp_path, capsys, http_server: st
     assert "COVERRIDE_ERR" not in out
 
 
+@pytest.mark.asyncio
+async def test_http_options_timeout_is_milliseconds(tmp_path, capsys, http_server: str) -> None:
+    # options.timeout is ms, like the constructor and the HC3 — a 100 ms
+    # timeout must time out the 1 s /slow endpoint (a seconds reading would
+    # let it complete, a 1000x parity bug)
+    script = tmp_path / "optionstimeout.lua"
+    script.write_text(
+        "local client = net.HTTPClient({timeout = 5000})\n"
+        "setTimeout(function()\n"
+        "  client:request('" + http_server + "/slow', {\n"
+        "    options = { timeout = 100 },\n"
+        "    success = function(resp) print('POK', resp.status) end,\n"
+        "    error = function(err) print('PTIMEOUT', err ~= nil) end,\n"
+        "  })\n"
+        "end, 20)\n"
+    )
+    engine = LuaEngine()
+    await engine.start()
+    try:
+        engine.start_qa(str(script), None, {}, str(script))
+        out = await _wait_for_output(capsys, "PTIMEOUT true")
+    finally:
+        await engine.stop()
+    assert "PTIMEOUT true" in out
+    assert "POK" not in out
+
+
 def test_http_keeps_process_alive_until_response(tmp_path, http_server: str) -> None:
     # the CLI's graceful exit must wait for in-flight HTTP requests: no
     # --run-for, no other pending work — the response callback still runs

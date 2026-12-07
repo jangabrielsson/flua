@@ -61,7 +61,9 @@ function HTTPClient:request(url, params)
     data = options.data ~= nil and _FLUA.escapeBytes(options.data) or nil,
     -- HC3 option for HTTPS: verify the server certificate (default true)
     checkCertificate = options.checkCertificate ~= false,
-    timeout = options.timeout or self._timeout,
+    -- per-request timeout is MILLISECONDS, like the constructor and the HC3
+    -- (the constructor already converts to seconds for the engine)
+    timeout = options.timeout and (tonumber(options.timeout) / 1000) or self._timeout,
   }
   return id
 end
