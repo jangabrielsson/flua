@@ -1893,6 +1893,9 @@ run in your QA, timers keep running while requests are in flight):
   resume) arrives inside `data` — one raw block through the terminating
   blank line; `headers` are the HTTP response headers only. `exit()`
   cancels the QA's in-flight requests — an open stream dies with its QA.
+  An open stream keeps the run alive, so stop a long-lived SSE QA with
+  `setTimeout(..., N*1000)` → `_FLUA.exit(0)` (clean exit 0), not
+  `--run-for N` (hard wall, exit 1).
   **Loopback**: on the HC3, `127.0.0.1`/`localhost` **is** the controller —
   every port, the public web server included (the `/assets` icon tree
   lives there). Online, flua rewrites ALL loopback URLs to the configured

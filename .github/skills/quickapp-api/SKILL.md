@@ -251,7 +251,10 @@ integration without the controller). Mock the far end with `net.*Server`
   timeout is a transport failure → `error`. An idle SSE stream is **silent**
   (the Hue bridge sends one `: hi` at connect, then nothing until a real
   event) — so use a long timeout + reconnect/watchdog and treat mid-stream
-  timeouts as **transient**: catch and reconnect, don't fail the QA.
+  timeouts as **transient**: catch and reconnect, don't fail the QA. An
+  open stream keeps the run alive — stop a long-lived SSE QA with
+  `setTimeout(..., N*1000)` that prints a summary and calls `_FLUA.exit(0)`
+  (clean exit 0), not `--run-for N` (a hard wall that exits 1).
 - **WebSocketClientTls** verifies nothing by default — the HC3 offers no
   way to supply a certificate for websockets (undocumented by Fibaro), so
   self-signed bridge certs (Dirigera etc.) just work; flua matches that.
