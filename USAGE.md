@@ -719,6 +719,12 @@ it to the terminal as well — `print` and `fibaro.debug`/`trace`/`warning`/
 With colors on, formatting becomes ANSI; with `--color never` (or a
 non-terminal) the tags are stripped instead, so the text stays readable.
 
+`self:debug` / `fibaro.debug`/`trace`/`warning`/`error` take multiple
+arguments and **space-join** them under flua, so
+`self:debug("latency %d ms", n)` prints a literal `%d` — the HC3
+printf-formats the first argument. Pre-format with `string.format` for
+portable output: `self:debug(string.format("latency %d ms", n))`.
+
 ### QuickApp UI (`--%%u`)
 
 Each `--%%u:` line defines one row of the QuickApp UI; several elements can
@@ -1878,9 +1884,14 @@ run in your QA, timers keep running while requests are in flight):
   **SSE**: a `text/event-stream` response streams — `success` fires per raw
   event block (`{status, data, headers}`), and the stream ends **silently**
   when the server closes (the HC3's behavior); a mid-stream read timeout is
-  a transport failure and reaches `error` — real services send keepalives
-  just inside typical read timeouts (Hue ≈ every 58s), so treat mid-stream
-  timeouts as transient: catch and reconnect, don't fail the QA. `exit()`
+  a transport failure and reaches `error` — but an idle SSE stream is
+  **silent** (the Hue bridge sends one `: hi` comment at connect and then
+  nothing until a real event; minutes of quiet are normal), so don't size
+  the timeout to a keepalive: use a long timeout (or disable it once
+  connected) and treat mid-stream timeouts as transient: catch and
+  reconnect, don't fail the QA. The SSE `id:` line (for `Last-Event-ID`
+  resume) arrives inside `data` — one raw block through the terminating
+  blank line; `headers` are the HTTP response headers only. `exit()`
   cancels the QA's in-flight requests — an open stream dies with its QA.
   **Loopback**: on the HC3, `127.0.0.1`/`localhost` **is** the controller —
   every port, the public web server included (the `/assets` icon tree

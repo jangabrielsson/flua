@@ -811,6 +811,11 @@ it to the terminal as well — <code>print</code> and <code>fibaro.debug</code>/
 </ul>
 <p>With colors on, formatting becomes ANSI; with <code>--color never</code> (or a
 non-terminal) the tags are stripped instead, so the text stays readable.</p>
+<p><code>self:debug</code> / <code>fibaro.debug</code>/<code>trace</code>/<code>warning</code>/<code>error</code> take multiple
+arguments and <strong>space-join</strong> them under flua, so
+<code>self:debug("latency %d ms", n)</code> prints a literal <code>%d</code> — the HC3
+printf-formats the first argument. Pre-format with <code>string.format</code> for
+portable output: <code>self:debug(string.format("latency %d ms", n))</code>.</p>
 <h3 id="quickapp-ui---u">QuickApp UI (<code>--%%u</code>)</h3>
 <p>Each <code>--%%u:</code> line defines one row of the QuickApp UI; several elements can
 share a row with <code>{{...},{...}}</code>. flua translates the rows into <strong>both</strong> UI
@@ -1896,9 +1901,14 @@ run in your QA, timers keep running while requests are in flight):</p>
   <strong>SSE</strong>: a <code>text/event-stream</code> response streams — <code>success</code> fires per raw
   event block (<code>{status, data, headers}</code>), and the stream ends <strong>silently</strong>
   when the server closes (the HC3's behavior); a mid-stream read timeout is
-  a transport failure and reaches <code>error</code> — real services send keepalives
-  just inside typical read timeouts (Hue ≈ every 58s), so treat mid-stream
-  timeouts as transient: catch and reconnect, don't fail the QA. <code>exit()</code>
+  a transport failure and reaches <code>error</code> — but an idle SSE stream is
+  <strong>silent</strong> (the Hue bridge sends one <code>: hi</code> comment at connect and then
+  nothing until a real event; minutes of quiet are normal), so don't size
+  the timeout to a keepalive: use a long timeout (or disable it once
+  connected) and treat mid-stream timeouts as transient: catch and
+  reconnect, don't fail the QA. The SSE <code>id:</code> line (for <code>Last-Event-ID</code>
+  resume) arrives inside <code>data</code> — one raw block through the terminating
+  blank line; <code>headers</code> are the HTTP response headers only. <code>exit()</code>
   cancels the QA's in-flight requests — an open stream dies with its QA.
   <strong>Loopback</strong>: on the HC3, <code>127.0.0.1</code>/<code>localhost</code> <strong>is</strong> the controller —
   every port, the public web server included (the <code>/assets</code> icon tree
