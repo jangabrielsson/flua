@@ -144,6 +144,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="attach the mobdebug remote debugger on PORT (default 8172)",
     )
     parser.add_argument(
+        "--debug-skip-system",
+        action="store_true",
+        help="debugger step-into skips flua's runtime Lua files (src/flua/lua)",
+    )
+    parser.add_argument(
         "--speed",
         type=float,
         default=None,
@@ -691,6 +696,8 @@ async def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
             api_mode = "local"  # default: offline (the sim) — online is opt-in
         if args.strict_tests:
             global_config["strict-tests"] = True  # the CLI flag wins over any directive
+        if args.debug_skip_system:
+            global_config["debug-skip-system"] = True
         engine = LuaEngine(
             start=start_epoch,
             speed=speed,

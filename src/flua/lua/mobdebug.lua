@@ -967,17 +967,40 @@ end
 -- behave like C calls under step-into — a line event inside one of them
 -- never stops the step, so the next stop is the caller's next line.
 -- init.lua registers them in _FLUA.debug_skip (weak keys, no extra refs).
+-- --%%debug-skip-system:true / --debug-skip-system additionally skips every
+-- flua runtime lua file (src/flua/lua) so step-into never lands in the
+-- engine's own code — the next stop is the QA's code. Breakpoints still
+-- fire in the runtime files (the skip gates step-into only).
 local function skipped_current_func()
   local flua = rawget(_G, "_FLUA")
-  local skip = flua and rawget(flua, "debug_skip")
-  if not skip then
+  if not flua then
     return false
   end
   -- from this helper's frame: 1 = helper, 2 = debug_hook, 3 = the function
   -- whose line event is being processed
-  local info = debug.getinfo(3, "f")
-  local func = info and info.func
-  return func ~= nil and skip[func] == true
+  local skip = rawget(flua, "debug_skip")
+  local info = debug.getinfo(3, "fS")
+  if info then
+    if skip and info.func ~= nil and skip[info.func] == true then
+      return true
+    end
+    local cfg = rawget(flua, "config")
+    if cfg and rawget(cfg, "debug-skip-system") == true then
+      local py = rawget(_G, "_PY")
+      local runtime_dir = py and rawget(py, "runtime_dir")
+      if runtime_dir then
+        local src = info.source
+        if src and src:sub(1, 1) == "@" then
+          src = src:sub(2):gsub("\\", "/")
+          local prefix = runtime_dir .. "/"
+          if src:sub(1, #prefix) == prefix then
+            return true
+          end
+        end
+      end
+    end
+  end
+  return false
 end
 
 -- flua patch: pending-I/O poll batching (see the header)

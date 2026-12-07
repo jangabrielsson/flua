@@ -690,6 +690,7 @@ GLOBAL_PARAMS = frozenset(
         "maxhours",
         "time",
         "debug",
+        "debug-skip-system",  # debugger step-into skips flua runtime lua files
         "loglength",
         "warn",
         "trace",

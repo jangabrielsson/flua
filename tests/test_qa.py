@@ -838,6 +838,43 @@ def test_mobdebug_bootstrap_does_not_hide_main_script_mode(tmp_path) -> None:
     assert "RAN" in result.stdout
 
 
+def test_debug_skip_system_flag_and_directive_reach_config(tmp_path) -> None:
+    # the debugger's step-into skip reads _FLUA.config['debug-skip-system'];
+    # both spellings — the CLI flag and the QA directive — must land there
+    flag_script = tmp_path / "flag.lua"
+    flag_script.write_text(
+        "function QuickApp:onInit()\n"
+        "  print('SKIP', tostring(_FLUA.config['debug-skip-system']))\n"
+        "end\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "flua", "--api", "local", "--debug-skip-system", str(flag_script)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SKIP true" in result.stdout
+
+    directive_script = tmp_path / "directive.lua"
+    directive_script.write_text(
+        "--%%debug-skip-system:true\n"
+        "function QuickApp:onInit()\n"
+        "  print('SKIP', tostring(_FLUA.config['debug-skip-system']))\n"
+        "end\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "flua", "--api", "local", str(directive_script)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SKIP true" in result.stdout
+
+
 @pytest.mark.asyncio
 async def test_fibaro_get_returns_value_and_modified(tmp_path, capsys) -> None:
     script = tmp_path / "g.lua"

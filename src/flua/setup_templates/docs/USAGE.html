@@ -258,6 +258,11 @@ breakpoints/stepping escalate it to per-line — so wrap hot loops in
 than speed.</p>
 <p>While you step through code, <code>print</code>/<code>self:debug</code> output appears <strong>immediately</strong>
 — logs never queue behind a paused program.</p>
+<p>Step-into normally descends into flua's own runtime files (<code>src/flua/lua</code>) —
+handy when debugging the engine, noise otherwise. <code>--debug-skip-system</code>
+(or <code>--%%debug-skip-system:true</code> in the QA header) makes step-into skip
+those files, so the next stop is the QA's code; explicit breakpoints in
+the runtime files still fire.</p>
 <p>The flua CLI writes stdout and stderr as UTF-8 on all platforms, including
 when a debugger captures output through pipes on Windows. This preserves
 Unicode text and the startup rocket in VS Code's debug console.</p>
@@ -475,6 +480,10 @@ Parsing stops at the end-of-header marker:</p>
 <tr>
 <td><code>--%%debug:true</code></td>
 <td>shorthand for all three debug channels (<code>:false</code> disables them)</td>
+</tr>
+<tr>
+<td><code>--%%debug-skip-system:true</code></td>
+<td>debugger step-into skips flua's runtime Lua files (<code>src/flua/lua</code>), so stepping never lands in the engine's own code — the next stop is the QA's code (global; <code>--debug-skip-system</code> is the CLI spelling)</td>
 </tr>
 <tr>
 <td><code>--%%loglength:120</code></td>

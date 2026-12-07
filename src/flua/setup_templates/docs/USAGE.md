@@ -256,6 +256,12 @@ than speed.
 While you step through code, `print`/`self:debug` output appears **immediately**
 — logs never queue behind a paused program.
 
+Step-into normally descends into flua's own runtime files (`src/flua/lua`) —
+handy when debugging the engine, noise otherwise. `--debug-skip-system`
+(or `--%%debug-skip-system:true` in the QA header) makes step-into skip
+those files, so the next stop is the QA's code; explicit breakpoints in
+the runtime files still fire.
+
 The flua CLI writes stdout and stderr as UTF-8 on all platforms, including
 when a debugger captures output through pipes on Windows. This preserves
 Unicode text and the startup rocket in VS Code's debug console.
@@ -390,6 +396,7 @@ Parsing stops at the end-of-header marker:
 | `--%%debug:refreshState=true,api=true,http=true` | debug logging: refreshStates events / `api.*` calls / `net.HTTPClient` requests (global) |
 | `--%%debug:ws=true` | debug logging: byte-level `net.WebSocketClient` traffic — handshake leftovers, per-frame rx/tx with masked previews, close codes (global) |
 | `--%%debug:true` | shorthand for all three debug channels (`:false` disables them) |
+| `--%%debug-skip-system:true` | debugger step-into skips flua's runtime Lua files (`src/flua/lua`), so stepping never lands in the engine's own code — the next stop is the QA's code (global; `--debug-skip-system` is the CLI spelling) |
 | `--%%loglength:120` | debug line length cap (default 120) |
 | `--%%warn:true` | extra runtime warnings for things the HC3 stays silent about: the `status` channel (api error codes, off by default); the `stubApi` channel (shape-only stub calls, **on by default**, `--%%warn:stubApi=false` to silence); the `propertyType` channel (updateProperty values that do not fit the schema's declared type/enum, **on by default** — the real HC3 silently ignores the update) (global) |
 | `--%%trace:api,ui` | the `--trace` categories (api, ui, net, timer, `all`) as a directive (global) |

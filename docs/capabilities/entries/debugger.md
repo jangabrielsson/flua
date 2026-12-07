@@ -19,6 +19,10 @@ against a running QA.
 - A debugger pause does **not advance virtual time** (the clock
   freezes during the pause) — os.time()-relative logic stays coherent
   across stepping.
+- Step-into descends into flua's runtime files (`src/flua/lua`) by
+  default; `--debug-skip-system` (or `--%%debug-skip-system:true`)
+  skips them so stepping lands in the QA's code, while explicit
+  breakpoints in the runtime still fire.
 - The VS Code extension wires check-on-save diagnostics, explorer tool
   menus, and the debugger attach.
 

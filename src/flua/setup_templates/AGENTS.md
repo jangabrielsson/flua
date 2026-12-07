@@ -59,6 +59,7 @@ line mostly; parsing stops at the end-of-header marker.
 | `--%%mode:offline\|online\|proxy\|readonly[+call][,noUI]` | pin the mode; proxy and readonly are **online-only** (HC3 credentials required) |
 | `--%%offline:true` / `--%%proxy:true` | legacy aliases for the mode directive |
 | `--%%debug:true` / `--%%debug:api=true,http=true` | debug channels (global) |
+| `--%%debug-skip-system:true` | debugger step-into skips flua's runtime Lua files (global; `--debug-skip-system` is the CLI spelling) |
 | `--%%db:house.json` / `--%%db:+house.json` | seed the sim / seed **and persist** state back |
 | `--%%location:latitude=59.33,longitude=18.07` | pin the sim's location (deterministic sun times) |
 | `--%%time:speed=2,instant=true,start=2027/10/6 12:00:20` | virtual time settings (global) |
