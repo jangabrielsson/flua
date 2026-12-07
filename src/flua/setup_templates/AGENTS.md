@@ -47,11 +47,16 @@ line mostly; parsing stops at the end-of-header marker.
 | `--%%name:x` / `--%%type:com.fibaro.binarySwitch` | QA name / device type |
 | `--%%uid:...` / `--%%description:...` / `--%%build:7` | fqa metadata |
 | `--%%property:value=true` | raw device property (repeatable, merges) |
+| `--%%interface:autoTurnOff,light` | device interfaces (comma separated, repeatable merges) |
 | `--%%var:name=expr` | QuickApp variable initializer — `expr` is a **Lua expression**: `'text'`, `42`, `{a=1}`, `config.color`. Strings need quotes (`--%%var:X=London` reads the nil global `London`). Optional package value: `--%%var:name=expr,"<placeholder>"` |
+| `--%%svar:name=expr` | **secret** QuickApp variable — same expression/package-value forms as `--%%var`, but the device entry is typed `password` (never shown or logged) |
 | `--%%clobber:name=value` | plua-style package value. **Raw string — no quotes** (`--%%clobber:X="<v>"` bakes the quote characters into the value) |
 | `--%%file:lib.lua,lib` | extra QA file, loads before main |
+| `--%%include:defaults.lua` | insert another file's directives as defaults (overridable) |
 | `--%%u:{label='x', text='...'}` | one UI row (repeatable) |
-| `--%%mode:offline\|online\|proxy[,noUI]` | pin the mode; proxy is **online-only** (HC3 credentials required) |
+| `--%%rsrc:name:{...}` | named UI resource (a child `uiView`, referenced as `fibaro.RSRC.name`) |
+| `--%%useUiView:true` | v2 UI — required on the HC3 for `tabView`/`collapsible`/`list` |
+| `--%%mode:offline\|online\|proxy\|readonly[+call][,noUI]` | pin the mode; proxy and readonly are **online-only** (HC3 credentials required) |
 | `--%%offline:true` / `--%%proxy:true` | legacy aliases for the mode directive |
 | `--%%debug:true` / `--%%debug:api=true,http=true` | debug channels (global) |
 | `--%%db:house.json` / `--%%db:+house.json` | seed the sim / seed **and persist** state back |
@@ -142,9 +147,10 @@ work automatically.
 
 ## Rules of thumb
 
-- QuickApps are single-file Lua programs; `QuickApp:onInit()` is the entry
-  point, actions are `QuickApp:<method>` methods called through
-  `fibaro.call` or the UI.
+- QuickApps are one or more Lua files — a main file plus optional
+  `--%%file:…` extras (loaded before main) — and `QuickApp:onInit()` is
+  the entry point; actions are `QuickApp:<method>` methods called through
+  `self:callAction`, `fibaro.call`, or the UI.
 - Preserve HC3 compatibility: `api.*`/`fibaro.*` calls are the controller's
   own REST surface — don't invent endpoints.
 - A QA's own variables should be `self:setVariable` (quickApp variables),
@@ -154,6 +160,11 @@ work automatically.
   closest to the task instead of writing from scratch.
 - `flua --check` before running; it catches syntax errors and deprecated
   APIs without executing anything.
+- If flua behaves differently from the HC3 in a way that looks like an
+  emulator bug (not the QA's own logic), don't silently work around it —
+  flag it to the user, who can file an issue at
+  https://github.com/jangabrielsson/flua/issues (flua version, a minimal
+  repro QA, and the HC3-vs-flua difference).
 
 ## Tests
 
