@@ -11,7 +11,7 @@ setTimeout(function()
 
   -- GET with a success/error pair
   client:request("https://httpbin.org/get?hello=world", {
-    options = { timeout = 5 },
+    options = { timeout = 5000 },  -- ms
     success = function(resp)
       print("get:", resp.status, resp.headers["Content-Type"])
       print("get data:", resp.data:sub(1, 80))
@@ -25,7 +25,7 @@ setTimeout(function()
       method = "POST",
       headers = { ["Content-Type"] = "application/json", ["X-Flua"] = "demo" },
       data = '{"value": 42}',
-      timeout = 5,
+      timeout = 5000,  -- ms
     },
     success = function(resp)
       print("post:", resp.status)
