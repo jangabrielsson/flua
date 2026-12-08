@@ -392,7 +392,12 @@ def plugin_update_view(state: SimState, req: ApiRequest) -> tuple[Any, int]:
                 "args": [
                     {
                         "componentName": component_name,
-                        "propertyName": property_name,
+                        # forward the REMAPPED name: the sim rewrites image
+                        # 'source' to 'url' (the HC3's own self:updateView
+                        # does the same), but the child's action handler uses
+                        # the raw property name — send 'url' so a child image
+                        # updates like the parent's
+                        "propertyName": target_name[0],
                         "newValue": new_value,
                     }
                 ]

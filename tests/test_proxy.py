@@ -1398,6 +1398,55 @@ async def test_proxy_update_view_handler_targets_the_action_device(tmp_path) -> 
         await engine.stop()
 
 
+def test_proxy_child_image_update_view_remaps_source_to_url() -> None:
+    # the sim rewrites an image element's 'source' to 'url' (the HC3's own
+    # self:updateView does the same), and the forwarded child UPDATEVIEW
+    # action must carry the remapped name too — a child's action handler
+    # uses the raw property, so 'source' would silently not update the image
+    from flua.api.request import ApiRequest
+    from flua.api.routes.plugins import plugin_update_view
+    from flua.api.state import SimState
+
+    state = SimState()
+    state.devices[100] = {
+        "id": 100,
+        "name": "child",
+        "type": "com.fibaro.deviceController",
+        "parentId": 50,
+        "properties": {
+            "uiView": [{"components": [{"name": "Icon", "type": "image", "url": "a.png"}]}]
+        },
+        "view": {},
+    }
+    state.mark_proxy(100)
+
+    forwarded: list[tuple[str, str, object]] = []
+
+    def remote(method: str, path: str, body: object) -> tuple[None, int]:
+        forwarded.append((method, path, body))
+        return None, 200
+
+    req = ApiRequest(
+        method="POST",
+        segments=["plugins", "updateView"],
+        query={},
+        body={
+            "deviceId": 100,
+            "componentName": "Icon",
+            "propertyName": "source",
+            "newValue": "b.png",
+        },
+        remote=remote,
+    )
+    status = plugin_update_view(state, req)[1]
+    assert status == 204
+    assert len(forwarded) == 1
+    args = forwarded[0][2]["args"][0]
+    assert args["componentName"] == "Icon"
+    assert args["propertyName"] == "url"  # remapped, not 'source'
+    assert args["newValue"] == "b.png"
+
+
 @pytest.mark.asyncio
 async def test_proxy_create_child_device_forwards_argless_binding_as_array(
     tmp_path, capsys, mock_hc3, monkeypatch
