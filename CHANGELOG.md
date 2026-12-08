@@ -4,6 +4,21 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.226] - 2026-12-08
+
+### Added
+- --tool term <file> — a terminal dev dashboard
+- debugger step-into can skip flua's runtime Lua files
+
+### Changed
+- examples: Hue v2 SSE stream + fix http.lua timeout unit
+- note how to stop a long-lived SSE QA cleanly
+- correct SSE keepalive + document debug printf and SSE id
+
+### Fixed
+- proxy forwards image 'source' as 'url' to child devices
+- net.HTTPClient options.timeout is milliseconds, not seconds
+
 ## [0.1.225] - 2026-12-07
 
 ### Changed
