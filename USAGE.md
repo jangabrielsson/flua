@@ -326,6 +326,12 @@ crash) is logged and that QA is left dead — flua itself stays up, and the
 next save with fixed code restarts the QA. Ctrl-C stops it. Works on top
 of the debugger too.
 
+A richer terminal loop is `flua --tool term script.lua` — a curses
+dashboard that adds the QA's console **log tail** and a **refreshStates**
+ticker to the same save-to-restart watch: `r` restarts, `v` toggles a list
+of the QA's UI elements, `q` quits. Phase 1 of a terminal mini-IDE (the
+HC3-side log/push views come later).
+
 ### Without the repo (pip install)
 
 Installed from PyPI you don't have this checkout's developer setup — the

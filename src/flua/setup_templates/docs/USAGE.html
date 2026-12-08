@@ -319,6 +319,11 @@ A boot error in the saved file (syntax error, a bad <code>--%%var</code>, an <co
 crash) is logged and that QA is left dead — flua itself stays up, and the
 next save with fixed code restarts the QA. Ctrl-C stops it. Works on top
 of the debugger too.</p>
+<p>A richer terminal loop is <code>flua --tool term script.lua</code> — a curses
+dashboard that adds the QA's console <strong>log tail</strong> and a <strong>refreshStates</strong>
+ticker to the same save-to-restart watch: <code>r</code> restarts, <code>v</code> toggles a list
+of the QA's UI elements, <code>q</code> quits. Phase 1 of a terminal mini-IDE (the
+HC3-side log/push views come later).</p>
 <h3 id="without-the-repo-pip-install">Without the repo (pip install)</h3>
 <p>Installed from PyPI you don't have this checkout's developer setup — the
 VS Code run/debug configs, the Lua Language Server settings, and the agent

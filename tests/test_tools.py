@@ -53,6 +53,7 @@ def test_registry_discovers_all_tools() -> None:
         "qaStatus",
         "setup",
         "state",
+        "term",
         "test",
         "typeinfo",
         "ui",

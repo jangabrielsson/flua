@@ -532,6 +532,10 @@
         "help": "inspect simulator state from a seed/db file (dump, alias scan, tree check)"
       },
       {
+        "name": "term",
+        "help": "a terminal dev dashboard for one QA: watch, log tail, refreshStates (offline sim)"
+      },
+      {
         "name": "test",
         "help": "run a project's test_*.lua suite — one summary, nonzero exit (agents: --json)"
       },
