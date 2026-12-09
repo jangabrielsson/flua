@@ -1,0 +1,109 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>0018 — one shared Lua VM, not a process (or Lua state) per QA</title>
+<style>
+  body { font-family: var(--vscode-font-family, -apple-system, "Segoe UI", system-ui, sans-serif);
+         max-width: 52rem; margin: 2rem auto; padding: 0 1rem;
+         background: var(--vscode-editor-background, #fff);
+         color: var(--vscode-editor-foreground, #1c2b3a);
+         line-height: 1.55; }
+  h1, h2, h3, h4 { color: var(--vscode-textLink-foreground, #003a70); font-weight: 600; }
+  h2 { border-bottom: 1px solid var(--vscode-panel-border, #dce6ee);
+       padding-bottom: .3rem; margin-top: 2rem; }
+  code { font-family: var(--vscode-editor-font-family, ui-monospace,
+               SFMono-Regular, Menlo, monospace);
+         background: var(--vscode-textCodeBlock-background, #f2f4f6);
+         padding: .15em .35em; border-radius: 4px; font-size: 90%; }
+  pre { background: var(--vscode-textCodeBlock-background, #f2f4f6);
+        padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; max-width: 100%; }
+  th, td { border: 1px solid var(--vscode-panel-border, #dce6ee);
+           padding: .35rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--vscode-textCodeBlock-background, #f2f4f6); }
+  a { color: var(--vscode-textLink-foreground, #0a6cff); text-decoration: none; }
+  blockquote { border-left: 3px solid var(--vscode-panel-border, #dce6ee);
+               margin: 1rem 0; padding: .1rem 1rem;
+               color: var(--vscode-descriptionForeground, #5b6b7a); }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>
+<h1 id="0018--one-shared-lua-vm-not-a-process-or-lua-state-per-qa">0018 — one shared Lua VM, not a process (or Lua state) per QA</h1>
+<ul>
+<li><strong>Status:</strong> active</li>
+<li><strong>Date:</strong> 2026-12-09</li>
+</ul>
+<h2 id="context">Context</h2>
+<p>flua runs every QA in one lupa state inside one Python process: per-QA
+environments for isolation, per-QA coroutines for concurrency, one pump as
+the single Lua entry point. The obvious alternative — one Lua instance and
+one Python process per QA, with a shared backend serving the API and the
+resource database — is closer to the real HC3's process model (each QA on
+the controller <em>is</em> a separate Lua state in a separate process) and would
+delete flua's most intricate machinery:</p>
+<ul>
+<li>the suspend/defer tables (<code>sleeping</code>, <code>workQueues</code>, <code>pendingApi</code>,
+  <code>wakeTimers</code> in <code>lua/init.lua</code>) — <code>fibaro.sleep</code> and remote <code>api.*</code>
+  would become plain blocking calls;</li>
+<li>the <code>apiCall</code>/<code>apiResult</code> yield protocol, the <code>flua-api</code> worker threads,
+  and the in-flight accounting behind ADR 0006 (race lessons 2 and 3 in
+  concurrency.md become structurally impossible);</li>
+<li>the single-entry discipline, the per-QA <code>require</code>/<code>dofile</code> rebinding, and
+  the env-isolation metatables.</li>
+</ul>
+<p>It would also buy crash isolation, real parallelism (no shared GIL), and
+per-QA native libraries.</p>
+<h2 id="decision">Decision</h2>
+<p>Keep the single shared VM. The hinge is the <strong>virtual clock</strong>: <code>--instant</code>
+and <code>--speed N</code> require knowing globally when every QA is idle so time may
+jump to the next deadline. With one pump that knowledge is free — the pump
+<em>is</em> the scheduler. Across N processes it becomes a distributed-systems
+problem: a clock coordinator consulted by every sleep, timer, and
+<code>os.time()</code>, plus a quiescence protocol — the same scheduler, rebuilt in a
+harder place. The rest of the ledger tilts the same way:</p>
+<ul>
+<li><strong>Determinism dies.</strong> Batch FIFO ordering ("the greeting prints before QA
+  output", "a resumed QA runs before its deferred messages") is what makes
+  the test suite assert on interleaved stdout; cross-process ordering is
+  whatever the OS gives. flua is first a development and test environment —
+  deterministic, predictable runs are the product, not an optimization.</li>
+<li><strong>Shared state moves behind IPC.</strong> Every <code>api.get</code> and refreshStates
+  event becomes a socket round trip instead of the microsecond in-process
+  <code>_PY.api</code> fast path; event feeds must fan out to N subscribers.</li>
+<li><strong>Tooling reads state in-process.</strong> The sim's device registry, the
+  <code>/debugMessages</code> buffer, and the refreshStates feed are plain in-process
+  structures that tools and tests read directly — the <code>--tool term</code> log
+  tail and event ticker read them at memory speed with zero IPC. Per-process
+  turns every one of those reads into a socket round trip, and the test
+  suite into a network client.</li>
+<li><strong>Graceful exit gets harder, not easier.</strong> <code>has_pending_work()</code> becomes
+  distributed termination detection across N processes + the backend +
+  in-flight IPC.</li>
+<li><strong>Operational surface</strong>: process supervision, orphan cleanup, port
+  management, per-QA startup latency, platform spawn differences.</li>
+</ul>
+<p>The complexity the shared VM pays — suspend/defer, exit accounting — is
+real but contained, documented (concurrency.md), and pinned by tests. The
+complexity per-process would buy is worse to live with, and it forfeits
+flua's main differentiator over just running QAs on the controller: fast,
+deterministic, offline runs on virtual time.</p>
+<h2 id="consequences">Consequences</h2>
+<ul>
+<li>Per-process becomes attractive only if virtual time is dropped or demoted
+  (realtime-only, or instant mode restricted to single-QA runs) <strong>and</strong>
+  isolation outranks determinism — e.g. a long-running production emulator
+  hosting untrusted or CPU-bound QAs 24/7. Revisit then, not before.</li>
+<li>If the suspend machinery ever becomes unbearable, the escape hatch to
+  prototype first is <strong>one process, one <code>LuaRuntime</code> per QA, one OS thread
+  each</strong>: blocking sleep becomes a condition-wait on the shared in-process
+  clock, no IPC, <code>--instant</code> stays feasible — at the cost of thread-safety
+  work and GIL limits, without the distributed-clock problem.</li>
+<li>Intentional behavior differences from the HC3's process-per-QA model
+  (shared GIL, no crash isolation between QAs) are accepted and should be
+  documented where they surface, not silently fixed by re-architecting.</li>
+</ul>
+</body>
+</html>
