@@ -824,6 +824,15 @@ elements only, exactly what the `.fqa` package ships: the stock
 (embedded, `__`-prefixed) elements the HC3 app adds per device type are
 never included (`--as-lua --device` strips them too).
 
+The **mobile app (Yubii)** renders `tabView`/`collapsible` on a child only
+when they come from the device **type's** packaged view
+(`ui-views/v2/types/*.json`, referenced by `view: [{name, type: "ts"}]`).
+A QA child is v2-only (the firmware's `quickAppChild` schema has no
+`viewLayout`/`useUiView`), so its tabs/collapsibles show in the HC3 web
+UI and flua's viewer but **not in Yubii** — the type-level view is a
+plugin asset a QA cannot ship. Keep child tabs web-only, or use a device
+type whose default view already contains tabs.
+
 The uiView format is ONE and the same for the main QA and children — the
 HC3's UI editor can copy a QA's uiView as JSON and that JSON feeds
 `createChildDevice` directly, and `flua --tool ui --as-lua` prints exactly

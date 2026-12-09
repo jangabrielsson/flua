@@ -617,9 +617,9 @@ async def test_proxy_existing_reused_and_wrong_type_replaced(
 @pytest.mark.asyncio
 async def test_proxy_ui_sync_sends_raw_utf8(tmp_path, capsys, mock_hc3, monkeypatch) -> None:
     # non-ASCII UI text (arrows, °C, ∞) must arrive as raw UTF-8, never as
-    # \uXXXX escapes — the HC3 stores JSON escapes as Latin-1 and the UI
-    # comes back mangled (arrows broken in the classic view). Same wire
-    # rule as the .fqa upload path in proxy.py.
+    # \uXXXX escapes — the HC3's JSON parser mangles escapes (BMP -> Latin-1
+    # low byte, surrogate pairs -> garbage), but raw UTF-8 bytes round-trip
+    # whole. Same wire rule as the .fqa upload path in proxy.py.
     set_hc3_env(monkeypatch, tmp_path, mock_hc3)
     script = write_script(
         tmp_path,
