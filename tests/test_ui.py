@@ -421,6 +421,31 @@ def test_tabview_compiles_to_uiview_and_legacy() -> None:
     ]
 
 
+def test_tabview_icon_tabs_match_the_firmware_shape() -> None:
+    # the HC3's own type views (firmware rootfs) declare tabs as an ICON
+    # (image='Star') with text=null — text-based tabs render in the web UI
+    # but the mobile app needs the icon. image tabs emit text: null.
+    rows = [[
+        {
+            "tabView": "tv",
+            "activeTab": "a",
+            "onTabChanged": "tc",
+            "tabs": [
+                {"name": "a", "image": "Star", "components": [{"label": "l", "text": "A"}]},
+                {"name": "b", "image": "Sun", "components": [{"label": "l2", "text": "B"}]},
+            ],
+        }
+    ]]
+    ui = compile_ui(rows, 5000)
+    tabs = ui["uiView"][0]["components"][0]["tabs"]
+    assert [t["name"] for t in tabs] == ["a", "b"]
+    assert tabs[0]["image"] == "Star" and tabs[0]["text"] is None
+    assert tabs[1]["image"] == "Sun" and tabs[1]["text"] is None
+    # and the $jason twin carries the same icon shape
+    jason_tabs = ui["viewLayout"]["$jason"]["body"]["sections"]["items"][0]["tabs"]
+    assert jason_tabs[0]["image"] == "Star" and jason_tabs[0]["text"] is None
+
+
 def test_tabview_must_sit_alone_on_row() -> None:
     rows = [[{"tabView": "t", "tabs": []}, {"button": "b", "text": "x"}]]
     with pytest.raises(ValueError, match="alone"):

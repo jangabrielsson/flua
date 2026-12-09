@@ -430,6 +430,25 @@ def _layout_row(row: list[dict[str, Any]]) -> dict[str, Any]:
     return {"components": components, "style": {"weight": "1.2"}, "type": "vertical"}
 
 
+def _tab_entry(tab: dict[str, Any], components: list) -> dict[str, Any]:
+    """One tab entry. Icon tabs (image=) are icon-only — text: null, the
+    firmware shape. Text tabs (no image) keep their title, and image is
+    omitted rather than emitted as null (the HC3's text tabs have no image
+    key)."""
+    entry: dict[str, Any] = {
+        "type": "tab",
+        "name": tab["name"],
+        "style": {"weight": "1"},
+        "components": components,
+    }
+    if tab.get("image"):
+        entry["image"] = tab["image"]
+        entry["text"] = None
+    else:
+        entry["text"] = tab.get("text") or None
+    return entry
+
+
 def _layout_tabview(el: dict[str, Any]) -> dict[str, Any]:
     """One legacy viewLayout tabView item: the shape the HC3's own
     $jason views use (sonosGroup's v2 view nests a tabView in the body),
@@ -442,12 +461,7 @@ def _layout_tabview(el: dict[str, Any]) -> dict[str, Any]:
         "visible": el.get("visible", True),
         "style": {"weight": "1"},
         "tabs": [
-            {
-                "type": "tab",
-                "name": tab["name"],
-                "text": tab["text"],
-                "components": [_layout_row(row) for row in tab["rows"]],
-            }
+            _tab_entry(tab, [_layout_row(row) for row in tab["rows"]])
             for tab in el["tabs"]
         ],
     }
@@ -635,13 +649,7 @@ def _ui_view_tabview(el: dict[str, Any]) -> dict[str, Any]:
         "style": {"weight": "1"},
         "eventBinding": {"onTabChanged": _binding("onTabChanged", el["id"], "$event.value")},
         "tabs": [
-            {
-                "type": "tab",
-                "name": tab["name"],
-                "text": tab["text"],
-                "style": {"weight": "1"},
-                "components": [_ui_view_row(row) for row in tab["rows"]],
-            }
+            _tab_entry(tab, [_ui_view_row(row) for row in tab["rows"]])
             for tab in el["tabs"]
         ],
     }
