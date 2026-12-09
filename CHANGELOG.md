@@ -4,6 +4,15 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.1.227] - 2026-12-09
+
+### Changed
+- child tabs are web-only + clarify raw-UTF-8 request
+- ADR 0018 — one shared Lua VM, not a process per QA
+
+### Fixed
+- tabView supports text titles (image icons optional)
+
 ## [0.1.226] - 2026-12-08
 
 ### Added
