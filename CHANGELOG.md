@@ -4,6 +4,11 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.2.0] - 2026-12-10
+
+### Changed
+- Add phase-1 --tool term dashboard with tabbed screens and colored log levels
+
 ## [0.1.227] - 2026-12-09
 
 ### Changed
