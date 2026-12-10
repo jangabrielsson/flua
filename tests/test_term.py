@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from flua.engine import LuaEngine
-from flua.tools.term import _event_line, _ui_element_lines
+from flua.tools.term import _event_line, _ui_lines
 
 
 def test_event_line_property() -> None:
@@ -18,7 +18,9 @@ def test_event_line_property() -> None:
         "data": {"id": 55, "property": "value", "newValue": True, "oldValue": False},
         "objects": [{"objectType": "device", "objectId": 55}],
     }
-    assert _event_line(envelope) == "DevicePropertyUpdatedEvent device=55 value=True"
+    etype, line = _event_line(envelope)
+    assert etype == "DevicePropertyUpdatedEvent"
+    assert line == "DevicePropertyUpdatedEvent device=55 value=True"
 
 
 def test_event_line_device_without_property() -> None:
@@ -27,11 +29,13 @@ def test_event_line_device_without_property() -> None:
         "data": {"id": 99},
         "objects": [{"objectType": "device", "objectId": 99}],
     }
-    assert _event_line(envelope) == "DeviceCreatedEvent device=99"
+    etype, line = _event_line(envelope)
+    assert etype == "DeviceCreatedEvent"
+    assert line == "DeviceCreatedEvent device=99"
 
 
 @pytest.mark.asyncio
-async def test_ui_element_lines_lists_named_elements(tmp_path) -> None:
+async def test_ui_lines_list_named_elements_and_values(tmp_path) -> None:
     script = tmp_path / "q.lua"
     script.write_text(
         "--%%u:{label='lbl',text='Hi'}\n"
@@ -43,10 +47,12 @@ async def test_ui_element_lines_lists_named_elements(tmp_path) -> None:
     try:
         qa_id, err = engine.load_qa_file(str(script))
         assert err is None, err
-        lines = _ui_element_lines(engine, int(qa_id))
-        names = {line.split(":", 1)[0] for line in lines}
+        lines = _ui_lines(engine, int(qa_id))
+        names = {line.split(" ", 1)[0] for line in lines}
         assert "lbl" in names
         assert "go" in names
+        # the static text shows as the value
+        assert any(line.startswith("lbl ") and "Hi" in line for line in lines)
     finally:
         await engine.stop()
 

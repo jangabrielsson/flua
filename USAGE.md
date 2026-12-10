@@ -327,10 +327,11 @@ next save with fixed code restarts the QA. Ctrl-C stops it. Works on top
 of the debugger too.
 
 A richer terminal loop is `flua --tool term script.lua` — a curses
-dashboard that adds the QA's console **log tail** and a **refreshStates**
-ticker to the same save-to-restart watch: `r` restarts, `v` toggles a list
-of the QA's UI elements, `q` quits. Phase 1 of a terminal mini-IDE (the
-HC3-side log/push views come later).
+dashboard with three tabbed screens on top of the save-to-restart watch:
+`1` shows the console **log tail** (upper) and the **refreshStates** feed
+(lower, independently scrollable — `f` moves focus, ↑/↓ scroll), `2` shows
+the QA's UI elements with their live values, `3` lists the QA's files
+(`enter` uploads the project to the HC3). `r` restarts, `q` quits.
 
 ### Without the repo (pip install)
 
