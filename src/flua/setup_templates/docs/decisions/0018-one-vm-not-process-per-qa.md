@@ -72,6 +72,13 @@ deterministic, offline runs on virtual time.
   each**: blocking sleep becomes a condition-wait on the shared in-process
   clock, no IPC, `--instant` stays feasible — at the cost of thread-safety
   work and GIL limits, without the distributed-clock problem.
+- **The debugger rides the same single-state assumption.** One shared VM is
+  what lets a single `--debugger` attach see every QA, step across QA
+  boundaries, and freeze the one virtual clock on a pause — the VS Code
+  `mobdebug` configuration fronts one process on one port. Per-process (or
+  one state per QA) splits that into N listeners and N attach sessions — or
+  a custom multi-target adapter — and turns the pause-frozen clock back into
+  the same cross-process quiescence problem as virtual time.
 - Intentional behavior differences from the HC3's process-per-QA model
   (shared GIL, no crash isolation between QAs) are accepted and should be
   documented where they surface, not silently fixed by re-architecting.
