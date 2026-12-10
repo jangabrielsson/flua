@@ -24,7 +24,7 @@ import pytest
 
 pytest.importorskip("lupa")
 
-from flua import tools  # noqa: E402
+from flua import __version__, tools  # noqa: E402
 
 
 def test_registry_discovers_all_tools() -> None:
@@ -2535,7 +2535,7 @@ def test_feedback_tool_scaffolds_and_lists_reports(monkeypatch, tmp_path, capsys
     text = files[0].read_text()
     assert files[0].name.startswith("sonos-qa_flua_")
     assert "Status: open" in text
-    assert "flua 0.1" in text  # the version is stamped
+    assert f"flua {__version__}" in text  # the version is stamped
     assert module.run(parser, parser.parse_args(["--list", "--json"])) == 0
     out = capsys.readouterr().out
     assert "sonos-qa_flua_" in out and '"status": "open"' in out
