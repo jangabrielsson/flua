@@ -4,6 +4,14 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.2.1] - 2026-12-23
+
+### Changed
+- fix indexes
+- tools: per-file updateQA sync — fix HTTP 500 on --%%file changes and lost UI
+- note the debugger's dependence on the single shared VM
+- test: stamp feedback reports against the live flua version
+
 ## [0.2.0] - 2026-12-10
 
 ### Changed
