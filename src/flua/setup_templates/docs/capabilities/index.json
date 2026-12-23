@@ -557,7 +557,7 @@
       },
       {
         "name": "updateQA",
-        "help": "update an existing QA on the HC3 from an unpacked project (all files at once)"
+        "help": "update an existing QA on the HC3 (files, name, UI properties, interfaces)"
       },
       {
         "name": "uploadFQA",
