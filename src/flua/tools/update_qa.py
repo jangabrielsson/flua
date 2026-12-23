@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import argparse
 
-from .common import build_fqa, fqa_files, hc3_engine
+from .common import build_fqa, hc3_engine
+from .upload_qa import _update_existing
 
 NAME = "updateQA"
-HELP = "update an existing QA on the HC3 from an unpacked project (all files at once)"
+HELP = "update an existing QA on the HC3 (files, name, UI properties, interfaces)"
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -21,9 +22,4 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         fqa, _ = build_fqa(args.script)
     except (FileNotFoundError, ValueError) as exc:
         parser.error(str(exc))
-    files = fqa_files(fqa)
-    _data, status = engine.api.dispatch_hc3("PUT", f"/quickApp/{args.qa_id}/files", files)
-    if status not in (200, 204):
-        parser.error(f"cannot update QA {args.qa_id} (HTTP {status})")
-    print(f"updated QA {args.qa_id} ({len(files)} files)")
-    return 0
+    return _update_existing(engine, parser, args.qa_id, fqa)

@@ -20,6 +20,7 @@ import argparse
 import base64
 import json
 import re
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,84 @@ def _same(a: Any, b: Any) -> bool:
     return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
 
 
+def _sync_files(
+    engine: Any, parser: argparse.ArgumentParser, qa_id: int, files: list[dict[str, Any]]
+) -> None:
+    """Update a QA's file set on the HC3 with a per-file diff.
+
+    The bulk ``PUT /quickApp/{id}/files`` only rewrites files that already
+    exist — on the real HC3 it answers HTTP 500 when the array adds or drops
+    a name (adding a ``--%%file`` is the common trigger). So a structural
+    change needs the per-file verbs instead: ``POST /quickApp/{id}/files``
+    creates a new file, ``DELETE /quickApp/{id}/files/{name}`` removes a
+    dropped one, and the bulk ``PUT`` then carries only the *changed*
+    existing files — the same recipe plua's ``updateQA`` and the community
+    "HC3 Studio" tool use.
+    """
+    existing, status = engine.api.dispatch_hc3("GET", f"/quickApp/{qa_id}/files")
+    if status != 200 or not isinstance(existing, list):
+        parser.error(f"cannot read QA {qa_id} files (HTTP {status})")
+    old = {
+        str(f.get("name")): f for f in existing if isinstance(f, dict) and f.get("name")
+    }
+    wanted = {str(f["name"]): f for f in files}
+
+    # files no longer in the package are deleted first
+    for name in list(old):
+        if name in wanted:
+            continue
+        quoted = urllib.parse.quote(name, safe="")
+        _data, status = engine.api.dispatch_hc3(
+            "DELETE", f"/quickApp/{qa_id}/files/{quoted}"
+        )
+        if status not in (200, 204):
+            parser.error(f"cannot delete QA {qa_id} file {name} (HTTP {status})")
+
+    # files the controller does not have yet are created
+    for name, entry in wanted.items():
+        if name in old:
+            continue
+        _data, status = engine.api.dispatch_hc3(
+            "POST",
+            f"/quickApp/{qa_id}/files",
+            {
+                "name": entry["name"],
+                "type": entry["type"],
+                "isMain": False,  # a new file is never the main file
+                "isOpen": False,
+                "content": entry["content"],
+            },
+        )
+        if status not in (200, 204):
+            parser.error(f"cannot create QA {qa_id} file {name} (HTTP {status})")
+
+    # existing files are updated only when their content changed
+    changed: list[dict[str, Any]] = []
+    for name, entry in wanted.items():
+        if name not in old:
+            continue
+        quoted = urllib.parse.quote(name, safe="")
+        current, status = engine.api.dispatch_hc3(
+            "GET", f"/quickApp/{qa_id}/files/{quoted}"
+        )
+        if status != 200 or not isinstance(current, dict):
+            parser.error(f"cannot read QA {qa_id} file {name} (HTTP {status})")
+        if str(current.get("content") or "") != str(entry.get("content") or ""):
+            changed.append(
+                {
+                    "name": entry["name"],
+                    "type": entry["type"],
+                    "isMain": entry["isMain"],
+                    "isOpen": False,
+                    "content": entry["content"],
+                }
+            )
+    if changed:
+        _data, status = engine.api.dispatch_hc3("PUT", f"/quickApp/{qa_id}/files", changed)
+        if status not in (200, 204):
+            parser.error(f"cannot update QA {qa_id} files (HTTP {status})")
+
+
 def _update_existing(
     engine: Any, parser: argparse.ArgumentParser, qa_id: int, fqa: dict[str, Any]
 ) -> int:
@@ -117,9 +196,7 @@ def _update_existing(
         )
     updated: list[str] = []
     files = fqa_files(fqa)
-    _data, status = engine.api.dispatch_hc3("PUT", f"/quickApp/{qa_id}/files", files)
-    if status not in (200, 204):
-        parser.error(f"cannot update QA {qa_id} files (HTTP {status})")
+    _sync_files(engine, parser, qa_id, files)
     if fqa.get("name") and device.get("name") != fqa["name"]:
         _data, status = engine.api.dispatch_hc3(
             "PUT", f"/devices/{qa_id}", {"name": fqa["name"]}
@@ -141,6 +218,11 @@ def _update_existing(
             updated.append(key)
     wanted = set(fqa.get("initialInterfaces") or [])
     have = set(device.get("interfaces") or [])
+    # the "quickApp" marker is part of every QA device but never travels in a
+    # package (qa_export strips it). Add it to the wanted set so the diff does
+    # not try to DELETE it — removing the marker 403s on the real HC3 (plua's
+    # updateQAparts guards the same way).
+    wanted.add("quickApp")
     if wanted != have:
         for action, interfaces in (("add", wanted - have), ("delete", have - wanted)):
             if interfaces:

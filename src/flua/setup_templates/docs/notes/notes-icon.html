@@ -1,0 +1,416 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Note: QA icons — retrieval, assignment, state switching, and refreshStates</title>
+<style>
+  body { font-family: var(--vscode-font-family, -apple-system, "Segoe UI", system-ui, sans-serif);
+         max-width: 52rem; margin: 2rem auto; padding: 0 1rem;
+         background: var(--vscode-editor-background, #fff);
+         color: var(--vscode-editor-foreground, #1c2b3a);
+         line-height: 1.55; }
+  h1, h2, h3, h4 { color: var(--vscode-textLink-foreground, #003a70); font-weight: 600; }
+  h2 { border-bottom: 1px solid var(--vscode-panel-border, #dce6ee);
+       padding-bottom: .3rem; margin-top: 2rem; }
+  code { font-family: var(--vscode-editor-font-family, ui-monospace,
+               SFMono-Regular, Menlo, monospace);
+         background: var(--vscode-textCodeBlock-background, #f2f4f6);
+         padding: .15em .35em; border-radius: 4px; font-size: 90%; }
+  pre { background: var(--vscode-textCodeBlock-background, #f2f4f6);
+        padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; max-width: 100%; }
+  th, td { border: 1px solid var(--vscode-panel-border, #dce6ee);
+           padding: .35rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--vscode-textCodeBlock-background, #f2f4f6); }
+  a { color: var(--vscode-textLink-foreground, #0a6cff); text-decoration: none; }
+  blockquote { border-left: 3px solid var(--vscode-panel-border, #dce6ee);
+               margin: 1rem 0; padding: .1rem 1rem;
+               color: var(--vscode-descriptionForeground, #5b6b7a); }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>
+<h1 id="note-qa-icons--retrieval-assignment-state-switching-and-refreshstates">Note: QA icons — retrieval, assignment, state switching, and refreshStates</h1>
+<p>Status: reference note (2026-12-15) — consolidated from
+<code>docs/forum/35-icons.html</code>, the icon capabilities entries, the flua source
+(<code>src/flua/devices/__init__.py</code>, <code>src/flua/lua/quickapp.lua</code>,
+<code>src/flua/tools/icons.py</code>, <code>src/flua/setup_templates/viewer/index.html</code>),
+and live probes against a 5.22x controller. Treat the HC3 facts as "how it
+behaves on 5.22x", not a contract; the flua parts are documented and tested.</p>
+<h2 id="context-and-goal">Context and goal</h2>
+<p>A Swift app (QA icon support + per-state icon status) needs to know, for
+both <strong>built-in</strong> and <strong>user-defined</strong> icon sets:</p>
+<ol>
+<li>how to retrieve the icon library and the image files,</li>
+<li>how <code>deviceIcon</code> is assigned to a device,</li>
+<li>which state file is shown for a device's current state,</li>
+<li>the exceptions and gotchas discovered along the way,</li>
+<li>how a running app keeps the icon current by watching <code>refreshStates</code>.</li>
+</ol>
+<p>The model in one line: a device has an integer <code>deviceIcon</code> property that
+points at one <strong>icon set</strong>; the controller then picks the <strong>file within the
+set</strong> from the device's current <code>value</code>/<code>state</code>. Retrieval is two layers —
+the <em>library</em> (metadata) and the <em>asset tree</em> (bytes).</p>
+<h2 id="the-two-icon-roles">The two icon roles</h2>
+<ul>
+<li><strong>The library</strong> — <code>GET /api/icons</code> returns the icon <em>sets</em> the controller
+  knows: an <code>id</code>, a set name, and the device type the set was built for. No
+  pixels here.</li>
+<li><strong>The assignment</strong> — a device's <code>deviceIcon</code> property holds the set's
+  <strong>id</strong> (an integer). Setting it is all that "assigning an icon" means; the
+  UI/controller derive the artwork from the id + the device type + the
+  current state.</li>
+</ul>
+<p>There is no per-state <em>assignment</em> in the API. The per-state picture is a
+consequence of the set's provider family (next section), never something you
+store per device.</p>
+<h2 id="retrieval-1--the-library-get-apiicons">Retrieval 1 — the library (<code>GET /api/icons</code>)</h2>
+<p>The answer is shaped by the <code>X-Fibaro-Version</code> header:</p>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Shape</th>
+<th>Who uses it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>v2</strong> (default)</td>
+<td>per-type table <code>{device:[…], room:[…], scene:[…]}</code>; each <code>device</code> entry is <code>{id, deviceType, iconSetName, fileExtension}</code></td>
+<td>the web UI; a QA's <code>api.get("/icons")</code></td>
+</tr>
+<tr>
+<td><strong>v1</strong></td>
+<td>the full library — <code>{&lt;iconId&gt;: {name, stateMaps, …}}</code></td>
+<td>flua's icon tooling and the iconMap merge</td>
+</tr>
+</tbody>
+</table>
+<p>Gotchas, all live-verified:</p>
+<ul>
+<li><strong>Never combine query params with v2</strong> on <code>/icons</code> — the controller hangs.</li>
+<li>A QA's <code>api.get("/icons")</code> answers <strong>v2</strong>. To read the v1 library from QA
+  code, use a raw <code>net.HTTPClient</code> call with the <code>X-Fibaro-Version: 1</code> header.</li>
+<li><code>?deviceType=&lt;type&gt;</code> filters to that type's sets (array variant; 404 for a
+  type the controller does not know).</li>
+<li><code>room</code> and <code>scene</code> entries use <strong><code>iconName</code></strong> (not <code>iconSetName</code>) and carry
+  no <code>deviceType</code>. Only <code>device</code> entries have <code>iconSetName</code>.</li>
+</ul>
+<h2 id="the-four-provider-families-which-files-a-set-has">The four provider families (which files a set has)</h2>
+<p>Each device type belongs to one of four providers. The provider decides how
+many files a set needs, and therefore which state files exist:</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Files in the set</th>
+<th>State files (<code>&lt;set&gt;&lt;state&gt;.&lt;ext&gt;</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>single</code></td>
+<td>1 — <code>icon</code></td>
+<td><code>&lt;set&gt;.&lt;ext&gt;</code> (base only)</td>
+</tr>
+<tr>
+<td><code>binary</code></td>
+<td>2 — <code>icon0</code>, <code>icon100</code></td>
+<td><code>&lt;set&gt;0.&lt;ext&gt;</code>, <code>&lt;set&gt;100.&lt;ext&gt;</code></td>
+</tr>
+<tr>
+<td><code>multilevel</code></td>
+<td>11 — <code>icon0</code> … <code>icon100</code> in tens</td>
+<td><code>&lt;set&gt;0</code> … <code>&lt;set&gt;100</code> in tens</td>
+</tr>
+<tr>
+<td><code>baseShutter</code></td>
+<td>5 — <code>iconOpening</code>, <code>iconOpened</code>, <code>iconClosing</code>, <code>iconClosed</code>, <code>iconUnknown</code></td>
+<td>named: <code>Opening</code>, <code>Opened</code>, <code>Closing</code>, <code>Closed</code>, <code>Unknown</code></td>
+</tr>
+</tbody>
+</table>
+<p>The type→family mapping is the single source of truth in two places that
+must agree: <code>QuickAppBase.deviceIconTypeMapping</code> / <code>iconProviders</code>
+(<code>src/flua/lua/quickapp.lua</code>) and <code>USER_ICON_FAMILY</code> /
+<code>USER_FAMILY_STATES</code> (<code>src/flua/devices/__init__.py</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Device types</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>single</code></td>
+<td>humiditySensor, powerSensor, energyMeter, temperatureSensor, windSensor, multilevelSensor, deviceController, genericDevice, player</td>
+</tr>
+<tr>
+<td><code>binary</code></td>
+<td>binarySwitch, doorLock, binarySensor, doorSensor, floodSensor, smokeSensor, windowSensor, motionSensor, rainDetector, heatDetector, gasDetector, coDetector, fireDetector</td>
+</tr>
+<tr>
+<td><code>multilevel</code></td>
+<td>multilevelSwitch, rollerShutter</td>
+</tr>
+<tr>
+<td><code>baseShutter</code></td>
+<td>baseShutter</td>
+</tr>
+</tbody>
+</table>
+<p>Unknown types fall back to <code>single</code>; the family is resolved through the
+<strong>type hierarchy</strong> (a concrete product type inherits its base family — see
+the exceptions).</p>
+<h2 id="retrieval-2--the-image-files-the-asset-tree">Retrieval 2 — the image files (the asset tree)</h2>
+<p>The bytes live <strong>outside <code>/api</code></strong> under <code>/assets</code>, not in the REST JSON
+tree. The controller's plain web server (port 80) serves <code>/assets</code>
+credential-free; the authenticated REST host serves the same tree. This is
+the part nobody documents and the source of most confusion:</p>
+<table>
+<thead>
+<tr>
+<th>Set</th>
+<th>URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard device set</td>
+<td><code>/assets/icon/fibaro/&lt;set&gt;/&lt;set&gt;&lt;state&gt;.&lt;ext&gt;</code></td>
+</tr>
+<tr>
+<td><strong>Custom</strong> device set (<code>User&lt;id&gt;</code>)</td>
+<td><code>/assets/userIcons/devices/User&lt;id&gt;/User&lt;id&gt;&lt;state&gt;.png</code></td>
+</tr>
+<tr>
+<td>Standard room icon</td>
+<td><code>/assets/icon/fibaro/rooms/&lt;set&gt;/&lt;file&gt;</code></td>
+</tr>
+<tr>
+<td><strong>Custom</strong> room icon</td>
+<td><code>/assets/userIcons/rooms/&lt;file&gt;</code> — <strong>flat</strong>, no directory</td>
+</tr>
+<tr>
+<td>Standard scene icon</td>
+<td><code>/assets/icon/fibaro/scena/&lt;set&gt;/&lt;file&gt;</code></td>
+</tr>
+<tr>
+<td><strong>Custom</strong> scene icon</td>
+<td><code>/assets/userIcons/scenes/&lt;file&gt;</code> — <strong>flat</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The state suffixes follow the uniform pattern <code>("", "0", "10", …, "90",
+"100", "255", "Unknown")</code> — see <code>_ICON_STATE_SUFFIXES</code> /
+<code>icon_pattern_files</code>. The manifest (<code>devices/icon_manifest.json</code>) records the
+<em>actual</em> file names per set; many sets are missing some of these slots.</p>
+<h2 id="assigning-an-icon-to-a-device">Assigning an icon to a device</h2>
+<ul>
+<li>The property is <strong><code>deviceIcon</code></strong> (integer). Assign by
+  <code>self:updateProperty("deviceIcon", id)</code> in Lua, or
+  <code>PUT /devices/{id}</code> with <code>{"properties":{"deviceIcon":id}}</code>.</li>
+<li>Defaults differ per type and live in <code>devices/type_schemas.json</code>
+  (<code>deviceIcon.default</code>): <code>binarySwitch</code> = 301, <code>rollerShutter</code> /
+  <code>baseShutter</code> = 337, <code>multilevelSwitch</code> = 582, <code>temperatureSensor</code> = 317,
+  <code>binarySensor</code> = 417, etc. The typed <code>deviceIcon</code> default is declared per
+  type in the distilled schema, not inherited from a single base.</li>
+<li>flua warns offline when a QA sets a <code>deviceIcon</code> id the checked-in catalog
+  does not know (<code>bindings.py</code>): the flua viewer shows no icon for that id,
+  while the real HC3 renders its own. Online, the live library is merged, so
+  no warning.</li>
+</ul>
+<h2 id="state-switching--which-file-for-the-current-state">State switching — which file for the current state</h2>
+<p>The canonical algorithm is flua's viewer (<code>viewer/index.html:iconFileFor</code>),
+which mirrors the HC3 UI. Given a set name and its file list:</p>
+<ol>
+<li><strong>Named state</strong> (<code>state</code> is a non-empty string): try
+   <code>&lt;set&gt;&lt;State&gt;.&lt;ext&gt;</code>, then <code>&lt;set&gt;-&lt;state&gt;.&lt;ext&gt;</code>, then
+   <code>&lt;set&gt;_&lt;state&gt;.&lt;ext&gt;</code> (lowercase) — exact-case first.</li>
+<li><strong>Value ladder</strong>: numeric (<code>value</code> int/real, numeric string, or boolean
+   <code>false</code>→0 / <code>true</code>→100), clamped to 0–100, mapped to the <strong>nearest</strong>
+   numeric suffix present among the set's files (<code>&lt;set&gt;&lt;digits&gt;.&lt;ext&gt;</code>).</li>
+<li><strong>Order</strong>: <code>baseShutter</code> is <strong>state-first</strong> (named, then ladder);
+   every other family is <strong>value-first</strong> (ladder, then named as a secondary
+   signal — a stale <code>Unknown</code> must not block the ladder).</li>
+<li>Fall back to the set's <strong>default file</strong> (base, else <code>0</code>, else <code>50</code>, else
+   the first file) when the state file is not cached/absent.</li>
+</ol>
+<p>Practical rules for a Swift implementation:</p>
+<ul>
+<li>Only treat <code>state</code> as a signal when it is a <strong>string</strong> — <code>state</code> is <code>bool</code>
+  on binarySwitch/multilevelSwitch, <code>int</code> on coDetector, <code>string</code> on
+  shutters/multimedia (see <code>notes-device-schemas.md</code>).</li>
+<li>Binary sets: <code>value</code> 0/100. Multilevel: nearest of 0,10,…,100. Shutters:
+  <code>state</code> in <code>Opening</code>/<code>Opened</code>/<code>Closing</code>/<code>Closed</code>/<code>PartialOpen</code>/<code>Unknown</code>
+  (the canonical five are the provider's; <code>PartialOpen</code> also occurs — flua's
+  icon manager probes it for user sets).</li>
+</ul>
+<h2 id="built-in-vs-user-defined-sets">Built-in vs user-defined sets</h2>
+<ul>
+<li><strong>Built-in</strong> sets are named after their device family (<code>ButtonSwitchV2</code>,
+  <code>LightBulbV3</code>, <code>PresenceSensorV1</code>, …), served from the fibaro tree, and
+  ship in the checked-in manifest. ~5,300 files / ~30 MB, so flua ships only
+  the manifest and downloads the artwork once.</li>
+<li><strong>User-defined</strong> sets are <code>User&lt;id&gt;</code>, one per upload, id assigned at upload
+  time. In the v2 library they appear with the <strong>concrete registered type</strong>
+  (<code>com.fibaro.FGWDS221</code>), not the base type — resolve the family through the
+  hierarchy and match candidates with <code>isTypeOf</code>, not <code>==</code> on <code>deviceType</code>.</li>
+</ul>
+<h2 id="uploading-a-custom-set">Uploading a custom set</h2>
+<p><code>POST /api/icons</code>, multipart form:
+<code>type=device</code>, <code>deviceTemplate=&lt;deviceType&gt;</code>, one file part per provider file
+(<code>icon0</code>, <code>icon100</code>, …), <code>Content-Type: image/png</code>, filename = part name.
+Response <code>201 {"id":1109,"iconSetName":"User1109","fileExtension":"png"}</code>.</p>
+<ul>
+<li>Images must be reasonably large: 128×128 PNGs are accepted, a 32×32 was
+  refused with <code>INVALID_ICON_SIZE</code>.</li>
+<li>Room/scene single-icon uploads use <code>type=room|scene</code>, exactly one file part
+  named <code>icon</code>, plus <code>fileExtension</code>.</li>
+<li><code>DELETE /api/icons?type=device&amp;id=…&amp;name=…&amp;fileExtension=…</code> removes a set.</li>
+<li><code>QuickApp:uploadExternalIconSet(urls, options, success, error)</code> downloads
+  the URLs and uploads them, then sets <code>deviceIcon</code> itself. It uses
+  <code>deviceIconTypeMapping[deviceType]</code> with an <strong>exact</strong> key — a concrete
+  product type is unsupported (<code>Unsupported type</code>); use the base type or
+  <code>uploadIconFiles(providerContext, …)</code> with an explicit provider.</li>
+<li>Idempotent install: the controller's library is the state of record. Scan
+  <code>/icons</code> for <code>User&lt;id&gt;</code> entries with the right type, byte-compare their
+  <code>/assets/userIcons/devices/…</code> state files against your bundled art (the HC3
+  serves uploaded bytes verbatim), and only upload on no-match. Remember the
+  installed id in <strong>internalStorage</strong>, not a quickAppVariable (variables
+  travel with downloads; internalStorage does not). See
+  <code>examples/iconInstall.lua</code> and <code>docs/capabilities/entries/icon-install-pattern.md</code>.</li>
+</ul>
+<h2 id="exceptions-and-gotchas-the-discovered-list">Exceptions and gotchas (the discovered list)</h2>
+<ol>
+<li><strong>The fibaro tree lies for custom sets.</strong> For <code>User&lt;id&gt;</code>, every name in
+   <code>/assets/icon/fibaro/…</code> serves the generic grey-box placeholder — <em>including
+   the declared <code>.png</code> slot, which returns an SVG body</em>. Real art is only in
+   <code>/assets/userIcons/devices/User&lt;id&gt;/…</code>. A naive download of "the icon
+   files" gets grey boxes.</li>
+<li><strong>Missing names return HTML error pages</strong>, not image 404s, in the
+   userIcons tree. Placeholder detection must handle both the
+   body/extension mismatch (SVG served as <code>.png</code>) and the <code>&lt;!doctype html&gt;</code>
+   error pages (<code>_is_placeholder</code> in <code>tools/icons.py</code>).</li>
+<li><strong>Binary/multilevel sets have no base file</strong> — <code>User&lt;id&gt;.png</code> does not
+   exist. Some standard sets ship no base either (e.g. <code>PresenceSensorV1</code>
+   only has <code>0</code>/<code>100</code>); the "default" is the off state or the multilevel
+   middle.</li>
+<li><strong>v1 vs v2</strong> on <code>/icons</code>, and <strong>never query params with v2</strong> (hang).</li>
+<li><strong>Custom sets register under concrete product types</strong> — family resolution
+   must walk the type hierarchy; matching must use <code>isTypeOf</code>.</li>
+<li><strong>Sibling-extension swap</strong>: the HC3 sometimes declares <code>.png</code> but serves an
+   SVG body (and vice versa). flua's <code>icon_file</code> falls back <code>png ↔ svg</code> so a
+   set still renders when only the sibling extension cached.</li>
+<li><strong><code>128×128</code> minimum in practice</strong> (<code>INVALID_ICON_SIZE</code> otherwise).</li>
+<li><strong>room/scene ≠ device</strong>: <code>iconName</code> field, different (and for custom
+   icons <em>flat</em>) asset paths, single <code>icon</code> file.</li>
+<li><strong>State suffixes include <code>255</code> and <code>Unknown</code></strong> in the uniform pattern,
+   not just 0–100; don't assume a set has all of them — the manifest is the
+   truth for standard sets, the provider family for custom sets.</li>
+<li><strong><code>uploadExternalIconSet</code> rejects concrete types</strong> (exact key lookup).</li>
+<li><strong>No-op updates are silent</strong> — <code>updateProperty</code> only emits a
+    <code>DevicePropertyUpdatedEvent</code> when the value actually changes, and Lua
+    <code>true ~= 1</code> semantics apply. An app must not rely on an icon event for a
+    value it already knows.</li>
+<li><strong><code>deviceIcon</code> is an integer</strong>, and flua warns offline for ids outside
+    its catalog — a missing icon in the flua viewer is a stale id, not an
+    error.</li>
+</ol>
+<h2 id="swift-app-monitoring-refreshstates-for-icon-status">Swift app: monitoring <code>refreshStates</code> for icon status</h2>
+<p>The HC3's polling change feed is <code>GET /refreshStates?last=N</code>. The response
+always carries the base fields <code>{status:"IDLE", last, date, timestamp,
+timestampMillis}</code> and adds <code>changes</code> and/or <code>events</code> only when something new
+has been emitted since <code>last</code>. Keep <code>last</code> and pass it back as <code>?last=N</code>
+each poll (long-poll on the real HC3; flua answers immediately and mirrors
+the real feed in online/proxy mode).</p>
+<p>Two arrays:</p>
+<ul>
+<li><strong><code>events</code></strong> — full envelopes. The one that matters is
+  <code>DevicePropertyUpdatedEvent</code>:
+  <code>json
+  {"type":"DevicePropertyUpdatedEvent","created":…,"createdMillis":…,
+   "sourceType":"system","sourceId":0,
+   "objects":[{"objectType":"device","objectId":809}],
+   "data":{"id":809,"property":"value","newValue":55,"oldValue":0}}</code></li>
+<li><strong><code>changes</code></strong> — flat <code>{id, name, newValue, oldValue}</code> entries, produced by
+  raw <code>PUT /devices/{id}</code> and by HC3-mirrored changes.</li>
+</ul>
+<p>For icon status, subscribe to <code>events</code> and key on
+<code>objects[0].objectId</code> (== <code>data.id</code>). Handle by <code>data.property</code>:</p>
+<table>
+<thead>
+<tr>
+<th><code>data.property</code></th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>deviceIcon</code></td>
+<td>the set id changed — re-resolve set name/extension via the library, (re)fetch its state file(s), then re-pick the file for the current <code>value</code>/<code>state</code></td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td>same set, new state — re-pick the state file via the value ladder</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td>same set, new state — re-pick via the named-state match (shutters)</td>
+</tr>
+<tr>
+<td><code>dead</code> / <code>isDead</code> / <code>batteryLevel</code></td>
+<td>device card status, not the icon art</td>
+</tr>
+</tbody>
+</table>
+<p>Also handle the lifecycle events (<code>DeviceCreatedEvent</code>,
+<code>DeviceRemovedEvent</code>) so a QA appearing or disappearing adds/removes the icon
+you are tracking — a property event for an unknown device is not an error,
+just a device you do not track yet.</p>
+<p>Resolve the set name + extension + device type from the library
+(<code>/api/icons</code>) — the v2 <code>device</code> table lists both built-in sets and custom
+<code>User&lt;id&gt;</code> sets, so id → set-name/extension/type is available from v2
+directly (v1 only adds richer per-state <code>stateMaps</code>). Derive the file list
+from the <strong>provider family</strong> for <code>User&lt;id&gt;</code> sets (exactly the family's
+states — see the exception list) or from the manifest for built-ins. The
+state file URL is then
+<code>/assets/userIcons/devices/User&lt;id&gt;/User&lt;id&gt;&lt;state&gt;.png</code> for custom sets,
+<code>/assets/icon/fibaro/&lt;set&gt;/&lt;set&gt;&lt;state&gt;.&lt;ext&gt;</code> for built-ins.</p>
+<h2 id="flua-specific-channels-if-the-app-talks-to-flua-not-the-hc3">flua-specific channels (if the app talks to flua, not the HC3)</h2>
+<p>flua exposes the same model to a local front end:</p>
+<ul>
+<li><code>GET /flua/iconMap</code> → <code>{icons: {"&lt;id&gt;": {set, file}}, sets: {"&lt;set&gt;":
+  [&lt;file&gt;…]}}</code> — the <code>deviceIcon</code> id → set + default file lookup, with the
+  live controller's library merged in when running online. <code>icons.&lt;id&gt;.file</code>
+  is the default; <code>sets.&lt;set&gt;</code> is the full file list for state switching.</li>
+<li><code>GET /flua/icons/&lt;set&gt;/&lt;file&gt;</code> → the image bytes, from the shared cache
+  (<code>~/.flua/icons</code>, populated once by <code>flua --tool icons download</code>) or from a
+  QA's local <code>--%%icons:</code> folder.</li>
+<li><code>GET /flua/devices</code> → the devices with <code>properties.deviceIcon/value/state</code>
+  for the initial state; then keep it fresh via <code>refreshStates</code>.</li>
+</ul>
+<p>Local preview (<code>--%%icons:path</code>, synthetic <code>Local&lt;qaId&gt;</code> set, the QA's own id
+as <code>deviceIcon</code>) is for offline development only and never travels into
+packed <code>.fqa</code> files.</p>
+<h2 id="reference-pointers">Reference pointers</h2>
+<ul>
+<li><code>docs/forum/35-icons.html</code> — the field notes behind everything above.</li>
+<li><code>docs/capabilities/entries/icon-install-pattern.md</code>,
+  <code>icon-tooling.md</code>, <code>icons-x-fibaro-version.md</code>.</li>
+<li><code>src/flua/devices/__init__.py</code> — <code>USER_ICON_FAMILY</code>,
+  <code>USER_FAMILY_STATES</code>, <code>type_icon_family</code>, <code>icon_file</code>, <code>icon_manifest</code>,
+  <code>icon_pattern_files</code>, <code>icon_default_file</code>.</li>
+<li><code>src/flua/lua/quickapp.lua</code> — <code>iconProviders</code>, <code>deviceIconTypeMapping</code>,
+  <code>uploadIconFiles</code>, <code>externalIconsDownload</code>, <code>uploadExternalIconSet</code>.</li>
+<li><code>src/flua/setup_templates/viewer/index.html</code> — <code>iconFileFor</code> /
+  <code>deviceIconImg</code> (the state-switching algorithm).</li>
+<li><code>examples/iconInstall.lua</code>, <code>examples/local-icons.lua</code>.</li>
+<li><code>src/flua/tools/icons.py</code> — cache population, placeholder detection, the
+  multipart upload contract.</li>
+</ul>
+</body>
+</html>

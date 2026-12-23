@@ -251,6 +251,7 @@ class _MockHc3(BaseHTTPRequestHandler):
 
     fqas: dict[int, dict] = {}  # id -> fqa, for the upload/download roundtrip
     devices: dict[int, dict] = {}  # id -> device, for updateQA
+    files: dict[int, list] = {}  # qa_id -> [{name, type, isMain, isOpen, content}]
     requests: list[tuple[str, str, object]] = []  # (method, path, body)
     next_id: int = 100
     reject_export_post: bool = False  # firmware that 400s POST /quickApp/{id}/export
@@ -341,6 +342,31 @@ class _MockHc3(BaseHTTPRequestHandler):
                 self._send({}, 404)
             else:
                 self._send(fqa)
+        elif path.startswith("/api/quickApp/") and "/files" in path:
+            # /api/quickApp/{id}/files (list) and .../files/{name} (detail)
+            parts = path.split("/")
+            try:
+                qa_id = int(parts[3])
+            except (IndexError, ValueError):
+                self._send({}, 400)
+                return
+            entries = type(self).files.get(qa_id, [])
+            if len(parts) == 5 and parts[4] == "files":
+                self._send([
+                    {
+                        "name": f["name"],
+                        "type": f["type"],
+                        "isMain": f["isMain"],
+                        "isOpen": f["isOpen"],
+                    }
+                    for f in entries
+                ])
+            elif len(parts) == 6 and parts[4] == "files":
+                name = urllib.parse.unquote(parts[5])
+                entry = next((f for f in entries if f["name"] == name), None)
+                self._send(entry if entry is not None else {}, 200 if entry else 404)
+            else:
+                self._send({}, 404)
         else:
             self._send({}, 404)
 
@@ -357,6 +383,29 @@ class _MockHc3(BaseHTTPRequestHandler):
                 device["name"] = body["name"]
             self._send(None, 204)
         elif path.startswith("/api/quickApp/") and path.endswith("/files"):
+            qa_id = int(path.split("/")[3])
+            if isinstance(body, list):
+                entries = type(self).files.setdefault(qa_id, [])
+                by_name = {f["name"]: f for f in entries}
+                for f in body:
+                    if isinstance(f, dict) and f.get("name"):
+                        if f["name"] in by_name:
+                            by_name[f["name"]].update(f)
+                        else:
+                            entries.append(dict(f))
+            self._send(None, 204)
+        else:
+            self._send({}, 404)
+
+    def do_DELETE(self):
+        path = self.path.split("?")[0]
+        type(self).requests.append(("DELETE", path, None))
+        if path.startswith("/api/quickApp/") and "/files/" in path:
+            qa_id = int(path.split("/")[3])
+            name = urllib.parse.unquote(path.split("/")[-1])
+            type(self).files[qa_id] = [
+                f for f in type(self).files.get(qa_id, []) if f["name"] != name
+            ]
             self._send(None, 204)
         else:
             self._send({}, 404)
@@ -418,6 +467,29 @@ class _MockHc3(BaseHTTPRequestHandler):
             )
             self._send({"id": self.next_id, "name": fqa["name"]}, 201)
             self.next_id += 1
+        elif path.startswith("/api/quickApp/") and path.endswith("/files"):
+            # create a single QA file (the per-file diff's POST verb)
+            qa_id = int(path.split("/")[3])
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length).decode("utf-8")
+            try:
+                body = json.loads(raw)
+            except Exception:
+                body = {}
+            type(self).requests.append(("POST", path, body))
+            if isinstance(body, dict) and body.get("name"):
+                type(self).files.setdefault(qa_id, []).append(
+                    {
+                        "name": body["name"],
+                        "type": body.get("type") or "lua",
+                        "isMain": bool(body.get("isMain")),
+                        "isOpen": bool(body.get("isOpen")),
+                        "content": body.get("content") or "",
+                    }
+                )
+                self._send(None, 200)
+            else:
+                self._send({}, 400)
         elif path.startswith("/api/quickApp/export/"):
             # downloadQA's export-by-id endpoint
             qa_id = int(path.split("/")[-1])
@@ -1129,6 +1201,7 @@ def test_update_qa_syncs_files_name_properties_and_interfaces(
     # standard properties (UI structures + description) and the interfaces,
     # each only when it changed — and is idempotent after that
     _MockHc3.requests = []
+    _MockHc3.files = {}
     _MockHc3.devices = {
         100: {
             "id": 100,
@@ -1164,7 +1237,13 @@ def test_update_qa_syncs_files_name_properties_and_interfaces(
         assert module.run(parser, parser.parse_args(["qa_main_100.lua"])) == 0
         out = capsys.readouterr().out
         assert "updated QA 100 from newname" in out
-        # name, properties and interfaces changed; files are always pushed
+        # the QA has no files on the "controller" yet, so the per-file diff
+        # creates the main file (POST) rather than bulk-updating it
+        created = [
+            r for r in _MockHc3.requests if r[0] == "POST" and r[1] == "/api/quickApp/100/files"
+        ]
+        assert created and created[0][2]["name"] == "main"
+        # name, properties and interfaces changed
         puts = [r for r in _MockHc3.requests if r[0] == "PUT" and r[1] == "/api/devices/100"]
         assert puts and puts[-1][2] == {"name": "newname"}
         props = [
@@ -1187,16 +1266,12 @@ def test_update_qa_syncs_files_name_properties_and_interfaces(
             "action": "add",
             "interfaces": ["autoTurnOff", "light"],
         }
-        # idempotent: a second run pushes only the files
+        # idempotent: a second run pushes nothing — the files, name,
+        # properties and interfaces all already match the package
         _MockHc3.requests = []
         assert module.run(parser, parser.parse_args(["qa_main_100.lua"])) == 0
         capsys.readouterr()
-        assert not [
-            r
-            for r in _MockHc3.requests
-            if r[0] == "POST" or (r[0] == "PUT" and r[1] == "/api/devices/100")
-        ]
-        assert [r for r in _MockHc3.requests if r[0] == "PUT" and r[1] == "/api/quickApp/100/files"]
+        assert _MockHc3.requests == []
     finally:
         server.shutdown()
         server.server_close()

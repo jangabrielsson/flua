@@ -65,6 +65,9 @@ class _MockHc3(BaseHTTPRequestHandler):
     hold_refresh = 0.0  # hold the refreshStates response this many seconds (SIGINT tests)
     uploaded: list[dict] = []  # decoded .fqa packages (POST /quickApp)
     file_updates: list[tuple[int, list]] = []  # (qa_id, files) for PUT /quickApp/{id}/files
+    files: dict[int, list] = {}  # qa_id -> [{name, type, isMain, isOpen, content}]
+    file_posts: list[tuple[int, dict]] = []  # (qa_id, body) for POST /quickApp/{id}/files
+    file_deletes: list[tuple[int, str]] = []  # (qa_id, name) for DELETE
     export_post_rejects = False  # bodyless export POSTs get 400 (real-HC3 behavior)
     device_delay = 0.0  # hold /api/devices/45 this many seconds (async-dispatch tests)
 
@@ -312,6 +315,37 @@ class _MockHc3(BaseHTTPRequestHandler):
                 }
             )
             return
+        if self.path.startswith("/api/quickApp/") and "/files" in self.path:
+            if not self._authed():
+                self._send_json({"error": "unauthorized"}, 401)
+                return
+            # /api/quickApp/{id}/files  (list) and  .../files/{name} (detail)
+            parts = self.path.split("/")
+            try:
+                qa_id = int(parts[3])
+            except (IndexError, ValueError):
+                self._send_json({"error": "bad id"}, 400)
+                return
+            entries = type(self).files.get(qa_id, [])
+            if len(parts) == 5 and parts[4] == "files":
+                self._send_json([
+                    {
+                        "name": f["name"],
+                        "type": f["type"],
+                        "isMain": f["isMain"],
+                        "isOpen": f["isOpen"],
+                    }
+                    for f in entries
+                ])
+                return
+            if len(parts) == 6 and parts[4] == "files":
+                name = urllib.parse.unquote(parts[5])
+                entry = next((f for f in entries if f["name"] == name), None)
+                if entry is None:
+                    self._send_json({"error": "not found"}, 404)
+                else:
+                    self._send_json(entry)
+                return
         self._send_json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -356,6 +390,30 @@ class _MockHc3(BaseHTTPRequestHandler):
                 body = json.loads(raw)
             except ValueError:
                 body = raw.decode()
+        if re.fullmatch(r"/api/quickApp/\d+/files", path):
+            qa_id = int(path.split("/")[3])
+            if isinstance(body, dict) and body.get("name"):
+                entry = {
+                    "name": body["name"],
+                    "type": body.get("type") or "lua",
+                    "isMain": bool(body.get("isMain")),
+                    "isOpen": bool(body.get("isOpen")),
+                    "content": body.get("content") or "",
+                }
+                type(self).files.setdefault(qa_id, []).append(entry)
+                type(self).file_posts.append((qa_id, dict(body)))
+                self._send_json(
+                    {
+                        "name": entry["name"],
+                        "type": entry["type"],
+                        "isMain": entry["isMain"],
+                        "isOpen": entry["isOpen"],
+                    },
+                    200,
+                )
+            else:
+                self._send_json({"error": "bad file"}, 400)
+            return
         if path.startswith("/api/quickApp/export/"):
             # some firmware versions reject the export POST altogether (a
             # bodyless one is always a 400 on the real HC3); the deprecated
@@ -438,10 +496,32 @@ class _MockHc3(BaseHTTPRequestHandler):
         if path.startswith("/api/quickApp/") and path.endswith("/files"):
             qa_id = int(path.split("/")[3])
             type(self).file_updates.append((qa_id, body))
+            if isinstance(body, list):
+                entries = type(self).files.setdefault(qa_id, [])
+                by_name = {f["name"]: f for f in entries}
+                for f in body:
+                    if isinstance(f, dict) and f.get("name"):
+                        if f["name"] in by_name:
+                            by_name[f["name"]].update(f)
+                        else:
+                            entries.append(dict(f))
             self._send_json(None, 204)
             return
         if path.startswith("/api/devices/"):
             self._send_json(None, 204)  # name/enabled/visible updates (updateQA renames)
+            return
+        self._send_json({"error": "not found"}, 404)
+
+    def do_DELETE(self):
+        path = self.path.split("?")[0]
+        if path.startswith("/api/quickApp/") and "/files/" in path:
+            qa_id = int(path.split("/")[3])
+            name = urllib.parse.unquote(path.split("/")[-1])
+            type(self).file_deletes.append((qa_id, name))
+            type(self).files[qa_id] = [
+                f for f in type(self).files.get(qa_id, []) if f["name"] != name
+            ]
+            self._send_json(None, 204)
             return
         self._send_json({"error": "not found"}, 404)
 
@@ -459,6 +539,9 @@ def mock_hc3() -> str:
     _MockHc3.device_delay = 0.0
     _MockHc3.uploaded = []
     _MockHc3.file_updates = []
+    _MockHc3.files = {}
+    _MockHc3.file_posts = []
+    _MockHc3.file_deletes = []
     _MockHc3.export_post_rejects = False
     server = ThreadingHTTPServer(("127.0.0.1", 0), _MockHc3)
     # Python 3.14's serve_forever polls for shutdown at 0.5s by default;
@@ -1770,11 +1853,35 @@ def _downloaded_project(tmp_path, name: str = "downloaded", qa_id: int = 45) -> 
     return main
 
 
+def _seed_qa_files(qa_id: int = 45) -> None:
+    # the QA exists on the "controller" with stale main+lib files — the
+    # per-file diff sees them as existing-but-changed and bulk-PUTs them
+    _MockHc3.files = {
+        qa_id: [
+            {
+                "name": "main",
+                "type": "lua",
+                "isMain": True,
+                "isOpen": False,
+                "content": "old main\n",
+            },
+            {
+                "name": "lib",
+                "type": "lua",
+                "isMain": False,
+                "isOpen": False,
+                "content": "old lib\n",
+            },
+        ]
+    }
+
+
 def test_tool_upload_qa_updates_id_from_qualified_main(tmp_path, mock_hc3) -> None:
     # a downloaded <Name>_main_<id>.lua carries the HC3 id — uploadQA updates
     # that QA instead of creating a new one
     home = tmp_path / "home"
     home.mkdir()
+    _seed_qa_files()
     main = _downloaded_project(tmp_path)
     result = subprocess.run(
         [sys.executable, "-m", "flua", "--tool", "uploadQA", str(main)],
@@ -1797,6 +1904,7 @@ def test_tool_upload_qa_resolves_qa_name_in_cwd(tmp_path, mock_hc3) -> None:
     # a bare QA name finds <sanitized>_main_<id>.lua in the current directory
     home = tmp_path / "home"
     home.mkdir()
+    _seed_qa_files()
     _downloaded_project(tmp_path)
     result = subprocess.run(
         [sys.executable, "-m", "flua", "--tool", "uploadQA", "downloaded"],
@@ -1814,6 +1922,7 @@ def test_tool_upload_qa_resolves_qa_name_in_cwd(tmp_path, mock_hc3) -> None:
 def test_tool_update_qa_puts_all_files(tmp_path, mock_hc3) -> None:
     home = tmp_path / "home"
     home.mkdir()
+    _seed_qa_files()
     main, _lib = _tool_project(tmp_path, name="Upd")
     result = subprocess.run(
         [sys.executable, "-m", "flua", "--tool=updateQA", "45", str(main)],
@@ -1824,13 +1933,74 @@ def test_tool_update_qa_puts_all_files(tmp_path, mock_hc3) -> None:
         timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "updated QA 45 (2 files)" in result.stdout
+    assert "updated QA 45 from Upd (2 files" in result.stdout  # prefix: sync extras follow
     assert len(_MockHc3.file_updates) == 1
     qa_id, files = _MockHc3.file_updates[0]
     assert qa_id == 45
     assert [f["name"] for f in files] == ["main", "lib"]
     assert files[0]["isMain"] is True and files[1]["isMain"] is False
     assert files[0]["type"] == "lua" and files[1]["type"] == "lua"
+    assert _MockHc3.file_posts == [] and _MockHc3.file_deletes == []
+
+
+def test_tool_update_qa_adds_and_removes_files(tmp_path, mock_hc3) -> None:
+    # the reported 500: the controller's file SET differs from the package.
+    # A new --%%file must go through POST and a dropped file through DELETE —
+    # never through the bulk PUT, which 500s on a name it does not already have.
+    home = tmp_path / "home"
+    home.mkdir()
+    _MockHc3.files = {
+        45: [
+            {
+                "name": "main",
+                "type": "lua",
+                "isMain": True,
+                "isOpen": False,
+                "content": "old main\n",
+            },
+            {
+                "name": "lib",
+                "type": "lua",
+                "isMain": False,
+                "isOpen": False,
+                "content": "old lib\n",
+            },
+            {
+                "name": "stale",
+                "type": "lua",
+                "isMain": False,
+                "isOpen": False,
+                "content": "old stale\n",
+            },
+        ]
+    }
+    main = tmp_path / "main.lua"
+    main.write_text(
+        "--%%name:Struct\n"
+        "--%%type:com.fibaro.binarySwitch\n"
+        "--%%file:lib.lua,lib\n"
+        "--%%file:extra.lua,extra\n"
+        "-- --------------- EOH ---------------\n"
+        "print(helper())\n"
+    )
+    (tmp_path / "lib.lua").write_text("function helper() return 42 end\n")
+    (tmp_path / "extra.lua").write_text("EXTRA = true\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "flua", "--tool=updateQA", "45", str(main)],
+        env=_hc3_env(mock_hc3, str(home)),
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [body["name"] for _qa_id, body in _MockHc3.file_posts] == ["extra"]
+    assert [name for _qa_id, name in _MockHc3.file_deletes] == ["stale"]
+    # the changed existing files (main, lib) go through the bulk PUT; the
+    # new "extra" and the removed "stale" never ride along
+    qa_id, files = _MockHc3.file_updates[0]
+    assert qa_id == 45
+    assert [f["name"] for f in files] == ["main", "lib"]
 
 
 def test_tool_unknown_command(tmp_path) -> None:

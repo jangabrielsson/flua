@@ -31,6 +31,23 @@ warnings are the migration map. Then walk this checklist.
 | `plua -t uploadFile` | `flua --tool uploadFile` (reads `--%%deviceId`/`--%%qaFile` from the file) |
 | `plua -t createDB` | `flua --tool createDB` |
 
+### Updating an existing QA — where plua's `.project` file went
+
+plua's `updateQA(fname)` looked up a `<dir>/.project` sidecar to find the
+QA id and file name. flua drops the sidecar: the pin travels **with the
+project**.
+
+- `flua --tool downloadQA <id>` stamps every unpacked file with
+  `--%%deviceId:<id>` + `--%%qaFile:<name>` (above the EOH line) and names
+  them `<QA>_main_<id>.lua` / `<QA>_<file>_<id>.lua`.
+- `flua --tool uploadQA <QA>_main_<id>.lua` — id from the **filename**
+  (or `flua --tool uploadQA <QA-name>` to find it in the cwd). Full sync:
+  files, name, UI properties, interfaces.
+- `flua --tool updateQA <id> main.lua` — id passed **explicitly** (the
+  fallback for a renamed/custom file). Same full sync.
+- `flua --tool uploadFile <file>.lua` — id + QA-file name from the
+  `--%%deviceId`/`--%%qaFile` directives (single file only).
+
 ## Emulated plua/HC3 surface (verified by probing)
 
 - `plugin.*` (getChildDevices, createChildDevice, restart, …) — provided
