@@ -4,6 +4,15 @@ All notable changes to flua. Versions follow the package version; each entry
 summarizes the commits in that release (full history:
 `git log --pretty=format:"%h %ad %s" --date=short`).
 
+## [0.2.2] - 2026-12-23
+
+### Changed
+- build: pin ruff to 0.17.8
+
+### Fixed
+- updateQA clears a stale uiView on classic QAs
+- parity mutations loop var shadows dataclasses.field (ruff F402)
+
 ## [0.2.1] - 2026-12-23
 
 ### Changed
