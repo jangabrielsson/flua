@@ -192,8 +192,8 @@ def run_sequence(
         records.append(record)
         if step.extract:
             if isinstance(data, dict):
-                for field, binding in step.extract.items():
-                    value = data.get(field)
+                for key, binding in step.extract.items():
+                    value = data.get(key)
                     if value is not None:
                         bindings[f"{step.id}.{binding}"] = value
             elif isinstance(data, int) and len(step.extract) == 1:
