@@ -1277,6 +1277,61 @@ def test_update_qa_syncs_files_name_properties_and_interfaces(
         server.server_close()
 
 
+def test_update_qa_clears_stale_uiview(tmp_path, monkeypatch, capsys) -> None:
+    # a classic package carries no uiView (qa_export strips it), so updateQA
+    # must clear a device's stale uiView explicitly — the HC3 app prefers a
+    # non-empty uiView over viewLayout, so removed elements would stay visible.
+    _MockHc3.requests = []
+    _MockHc3.files = {}
+    _MockHc3.devices = {
+        100: {
+            "id": 100,
+            "name": "uiviewqa",
+            "type": "com.fibaro.binarySwitch",
+            "properties": {
+                "uiView": [
+                    {"type": "label", "name": "clientsTable", "text": "akuku1"},
+                    {"type": "label", "name": "clientsTable1", "text": "akuku2"},
+                ],
+                "viewLayout": {"$jason": {}},
+            },
+            "interfaces": ["quickApp"],
+        }
+    }
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _MockHc3)
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
+    try:
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        monkeypatch.setenv("HC3_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("HC3_USER", "admin")
+        monkeypatch.setenv("HC3_PASSWORD", "secret")
+        monkeypatch.chdir(tmp_path)
+        main = tmp_path / "qa_main_100.lua"
+        main.write_text(
+            "--%%name:uiviewqa\n"
+            "--%%type:com.fibaro.binarySwitch\n"
+            '--%%u:{label="clientsTable",text="akuku1"}\n'
+            "function QuickApp:onInit() end\n"
+        )
+        module = tools._TOOLS["uploadQA"]
+        parser = argparse.ArgumentParser()
+        module.add_arguments(parser)
+        assert module.run(parser, parser.parse_args(["qa_main_100.lua"])) == 0
+        clears = [
+            r
+            for r in _MockHc3.requests
+            if r[0] == "POST"
+            and r[1] == "/api/plugins/updateProperty"
+            and r[2]["propertyName"] == "uiView"
+        ]
+        assert clears and clears[0][2]["value"] == []
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_create_db_tool(tmp_path, monkeypatch, capsys) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", 0), _MockHc3)
     threading.Thread(

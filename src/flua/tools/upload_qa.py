@@ -216,6 +216,20 @@ def _update_existing(
             if status not in (200, 204):
                 parser.error(f"cannot update QA {qa_id} property {key} (HTTP {status})")
             updated.append(key)
+    # A classic package carries viewLayout but no uiView (qa_export strips the
+    # v2 view to match the HC3's legacy export). A device can still hold a
+    # stale uiView from an earlier v2 life — and the HC3 app prefers a
+    # non-empty uiView over viewLayout, so the old elements stay visible even
+    # after viewLayout was updated. Clear the stale view explicitly.
+    if "uiView" not in initial and current.get("uiView"):
+        _data, status = engine.api.dispatch_hc3(
+            "POST",
+            "/plugins/updateProperty",
+            {"deviceId": qa_id, "propertyName": "uiView", "value": []},
+        )
+        if status not in (200, 204):
+            parser.error(f"cannot clear QA {qa_id} uiView (HTTP {status})")
+        updated.append("uiView")
     wanted = set(fqa.get("initialInterfaces") or [])
     have = set(device.get("interfaces") or [])
     # the "quickApp" marker is part of every QA device but never travels in a
